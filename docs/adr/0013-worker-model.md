@@ -6,7 +6,7 @@ Status: accepted, 2026-12-21.
 
 One Python process uses about one processor core, because of the global interpreter lock. There are two ways to use more: several worker processes behind one port, or several pods with one process each.
 
-The gateway mostly waits for providers. Its own work for a request takes about a millisecond of processor time, as [0003](0003-upstream-http-client.md) shows, so one process goes a long way.
+The gateway mostly waits for providers. Its own work for a request takes about a millisecond of processor time, as [0003](0003-upstream-http-client.md#benchmark) shows, so one process goes a long way with those. Streams are different: every chunk costs processor time, and one process is full at an estimated 14,000 chunks per second.
 
 ## Decision
 
@@ -17,6 +17,7 @@ The gateway mostly waits for providers. Its own work for a request takes about a
 ## Consequences
 
 - Everything a process knows is in one place: the configuration snapshot, open connections, circuit breaker states and metrics. There is one value for each pod to look at, not one for each worker.
+- **Streaming decides how many pods are needed**, not requests per second. 300 requests per second with streams of 300 chunks would take about seven on the computer that was measured. Making each chunk cheaper, for example by not decoding chunks that nothing has to look at, would lower that.
 - When a process dies or stalls, one pod is affected, and Kubernetes already knows what to do about that.
 - Memory for the configuration is not shared, so many small pods use more of it than one large pod with workers would.
 - A single request with a hundred thousand tiny messages can still hold up the others in its process for more than 100 ms. The JSON parser keeps the interpreter lock, so a thread does not help. If this happens in practice, parsing has to move to another process, or the number of messages needs a limit.

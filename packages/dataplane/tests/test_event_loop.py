@@ -80,7 +80,8 @@ CASES = {
         conversation(3_500),
         answering(completion("hi")),
     ),
-    # Many more messages of a few bytes each would fail: see `offload`.
+    # 10,000 messages is the most that is promised. Hundreds of thousands of tiny ones would
+    # fail, here and in the case after the next: see `offload`.
     "a very long conversation": (CHAT, conversation(10_000, 800), answering(completion("hi"))),
     "a request with a large image": (
         CHAT,
@@ -89,7 +90,7 @@ CASES = {
     ),
     "a request that is wrong everywhere": (
         CHAT,
-        json.dumps({"model": "chat", "messages": [{"role": "user"}] * 200_000}).encode(),
+        conversation(10_000, 800).replace(b'"content"', b'"contents"'),
         answering(completion("hi")),
     ),
     "a long answer": (CHAT, conversation(1), answering(completion("a line\n" * 600_000))),
