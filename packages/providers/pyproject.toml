@@ -6,6 +6,8 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
+    "anyio>=4.16.0",
+    "httpcore2>=2.18.1",
     "tallygate-core",
     "tallygate-telemetry",
 ]

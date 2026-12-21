@@ -12,6 +12,7 @@ import uvicorn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from pathlib import Path
 
     from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -33,13 +34,21 @@ class Slot:
 
 
 @contextmanager
-def running(app: ASGIApp) -> Iterator[str]:
-    """Serve an app from another thread, on a free port. Gives its URL."""
+def running(app: ASGIApp, certificate: Path | None = None) -> Iterator[str]:
+    """Serve an app from another thread, on a free port. Gives its URL.
+
+    With a PEM file that holds a key and a certificate, it uses TLS.
+    """
     listener = socket.create_server(("127.0.0.1", 0))
     port: int = listener.getsockname()[1]
     server = uvicorn.Server(
         uvicorn.Config(
-            app, lifespan="off", log_level="critical", access_log=False, timeout_graceful_shutdown=1
+            app,
+            lifespan="off",
+            log_level="critical",
+            access_log=False,
+            timeout_graceful_shutdown=1,
+            ssl_certfile=certificate,
         )
     )
     thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
@@ -48,7 +57,7 @@ def running(app: ASGIApp) -> Iterator[str]:
         eventually(lambda: server.started or not thread.is_alive())
         if not thread.is_alive():
             raise RuntimeError("the server did not start")
-        yield f"http://127.0.0.1:{port}"
+        yield f"{'https' if certificate else 'http'}://127.0.0.1:{port}"
     finally:
         server.should_exit = True
         thread.join(_PATIENCE)
