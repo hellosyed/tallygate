@@ -262,8 +262,7 @@ def test_leaving_before_the_answer_cancels_the_request(
         pytest.raises(httpx2.ReadTimeout),
     ):
         client.post(CHAT, json={**chat(model), "stream": stream})
-    eventually(lambda: provider.stats.cancelled == 1)
-    assert provider.stats.active == 0
+    eventually(lambda: (provider.stats.active, provider.stats.cancelled) == (0, 1))
 
 
 def test_leaving_in_the_middle_cancels_the_request(
@@ -275,8 +274,7 @@ def test_leaving_in_the_middle_cancels_the_request(
         for _ in range(3):
             next(pieces)
         assert (provider.stats.active, provider.stats.cancelled) == (1, 0)
-    eventually(lambda: provider.stats.cancelled == 1)
-    assert provider.stats.active == 0
+    eventually(lambda: (provider.stats.active, provider.stats.cancelled) == (0, 1))
 
 
 @pytest.mark.anyio
