@@ -33,5 +33,6 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Tool calls with Claude models. The thinking that belongs to them is kept in an extra field of the message, `anthropic_content`, so that it goes back to Claude with the results.
 - Streaming with Claude models, with token usage that includes cached and thinking tokens.
 - The fake provider calls tools, thinks, and refuses in the Anthropic format what current Claude models refuse.
+- Nightly check of the adapters against the real provider APIs: `just live`. It does nothing without keys.
 - Benchmark of the time added to each chunk of a stream, and of a bare proxy to compare with.
 - In streams from OpenAI and compatible servers, ordinary chunks after the first words are passed on without being validated. Chunks with usage, an error or the end of an answer are still read.
