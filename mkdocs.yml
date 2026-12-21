@@ -40,6 +40,8 @@ validation:
 nav:
   - Home: index.md
   - Architecture: architecture.md
+  - Guides:
+      - Fake provider: guides/fake-provider.md
   - Reference:
       - Config documents: reference/config-documents.md
   - Development: development.md
