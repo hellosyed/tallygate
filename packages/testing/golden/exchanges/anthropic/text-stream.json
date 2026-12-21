@@ -1,0 +1,192 @@
+{
+  "synthetic": true,
+  "source": "written by hand from Anthropic's API documentation of 2026-12-21, version 2026-10-21",
+  "model": "Exchange",
+  "body": {
+    "asked": {
+      "model": "claude",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Answer in one short sentence."
+        },
+        {
+          "role": "user",
+          "content": "What is the capital of France?"
+        }
+      ],
+      "max_completion_tokens": 300,
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    },
+    "sent": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 300,
+      "system": [
+        {
+          "type": "text",
+          "text": "Answer in one short sentence."
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the capital of France?"
+        }
+      ],
+      "stream": true
+    },
+    "received": [
+      {
+        "type": "message_start",
+        "message": {
+          "id": "msg_1",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-haiku-5-5",
+          "content": [],
+          "stop_reason": null,
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 23,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 1,
+            "service_tier": "standard"
+          }
+        }
+      },
+      {
+        "type": "ping"
+      },
+      {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "text",
+          "text": ""
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": "The capital"
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": " of France is Paris."
+        }
+      },
+      {
+        "type": "content_block_stop",
+        "index": 0
+      },
+      {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "stop_details": null
+        },
+        "usage": {
+          "input_tokens": 23,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 11,
+          "service_tier": "standard"
+        }
+      },
+      {
+        "type": "message_stop"
+      }
+    ],
+    "answered": [
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "content": ""
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "The capital"
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": " of France is Paris."
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [],
+        "usage": {
+          "prompt_tokens": 23,
+          "completion_tokens": 11,
+          "total_tokens": 34,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        }
+      }
+    ]
+  }
+}
