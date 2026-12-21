@@ -9,10 +9,19 @@ from pydantic_core import to_json
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.core.openai.chat import CompletionUsage
 from tallygate.providers.adapter import Answer
-from tallygate.providers.anthropic.wire import Message, TextBlock
+from tallygate.providers.anthropic.messages import ECHO
+from tallygate.providers.anthropic.wire import (
+    Message,
+    RedactedThinkingBlock,
+    TextBlock,
+    ThinkingBlock,
+    ToolUseBlock,
+)
 
 if TYPE_CHECKING:
-    from tallygate.providers.anthropic.wire import Json, StopDetails, Usage
+    from collections.abc import Sequence
+
+    from tallygate.providers.anthropic.wire import Block, Json, StopDetails, Usage
 
 _FINISH_REASONS = {
     "end_turn": "stop",
@@ -32,6 +41,18 @@ def decode_message(body: bytes, created: int) -> Answer:
         "content": text or None,
         "refusal": refusal(message.stop_reason, message.stop_details),
     }
+    calls = [block for block in message.content if isinstance(block, ToolUseBlock)]
+    if calls:
+        said["tool_calls"] = [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": to_json(call.input).decode()},
+            }
+            for call in calls
+        ]
+    if has_thinking(message.content):
+        said[ECHO] = [block.model_dump(exclude_unset=True) for block in message.content]
     usage = openai_usage(message.usage)
     answer: Json = {
         "id": message.id,
@@ -64,6 +85,10 @@ def refusal(stop_reason: str | None, details: StopDetails | None) -> str | None:
         return None
     explanation = details.explanation if details else None
     return explanation or "Claude declined to answer this."
+
+
+def has_thinking(blocks: Sequence[Block]) -> bool:
+    return any(isinstance(block, ThinkingBlock | RedactedThinkingBlock) for block in blocks)
 
 
 def openai_usage(usage: Usage) -> CompletionUsage:

@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from pydantic import JsonValue, TypeAdapter, ValidationError
+
 from tallygate.core.errors import InvalidRequestError
 from tallygate.core.openai.chat import (
     AssistantMessage,
@@ -21,16 +23,21 @@ from tallygate.core.openai.chat import (
     TextPart,
     ToolMessage,
 )
+from tallygate.providers.anthropic.tools import call_block, result_block, same_calls
+from tallygate.providers.anthropic.wire import Block, Json, OtherBlock, TextBlock
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from pydantic import JsonValue
+    from collections.abc import Iterable, Sequence
 
     from tallygate.core.openai.base import WireModel
     from tallygate.core.openai.chat import Content, Message
-    from tallygate.providers.anthropic.wire import Json
 
+ECHO = "anthropic_content"
+"""A field that the gateway adds to messages from the assistant: Anthropic's own content, with
+the thinking. OpenAI's format has no place for it, and clients that send a message back as they
+got it return this too."""
+
+_BLOCKS: TypeAdapter[list[Block]] = TypeAdapter(list[Block])
 _DATA_URL = re.compile(r"data:(image/[a-z0-9.+-]+);base64,", re.IGNORECASE)
 _NO_SYSTEM_MESSAGES = re.compile(
     r"claude-(3|(opus|sonnet|haiku)-4(?!-8)|sonnet-5(?!-5))", re.IGNORECASE
@@ -56,7 +63,9 @@ def transcode_messages(messages: Sequence[Message], model: str) -> tuple[list[Js
         elif isinstance(message, AssistantMessage):
             conversation.assistant(_assistant(message, where))
         elif isinstance(message, ToolMessage):
-            raise InvalidRequestError("Claude cannot use tools here yet.", param=f"{where}.role")
+            conversation.tool_result(
+                result_block(message.tool_call_id, _content(message.content, where))
+            )
         elif isinstance(message, FunctionMessage):
             raise InvalidRequestError(
                 "Claude needs tool messages in place of function messages.", param=f"{where}.role"
@@ -79,11 +88,22 @@ class _Conversation:
         self._may_instruct_later = may_instruct_later
         self._instructions: list[JsonValue] = []
         """From the system, in the turn that is still going on."""
+        self._results: list[JsonValue] | None = None
+        """The content of the last message, if that has results of tools and nothing else."""
         self._in_users_turn = False
 
     def user(self, content: JsonValue) -> None:
+        self._results = None
         self._in_users_turn = True
         self.messages.append({"role": "user", "content": content})
+
+    def tool_result(self, block: JsonValue) -> None:
+        """Results of calls that were made together belong into one message."""
+        if self._results is None:
+            results: list[JsonValue] = []
+            self.user(results)
+            self._results = results
+        self._results.append(block)
 
     def instruct(self, blocks: list[JsonValue]) -> None:
         if self._may_instruct_later:
@@ -102,6 +122,7 @@ class _Conversation:
             role = "system" if self._in_users_turn else "user"
             self.messages.append({"role": role, "content": self._instructions})
         self._instructions = []
+        self._results = None
         self._in_users_turn = False
 
 
@@ -152,6 +173,37 @@ def _assistant(message: AssistantMessage, where: str) -> list[JsonValue]:
     blocks = [] if message.content is None else _content(message.content, where)
     if message.refusal:
         blocks.append({"type": "text", "text": message.refusal})
-    if message.tool_calls:
-        raise InvalidRequestError("Claude cannot use tools here yet.", param=f"{where}.tool_calls")
-    return blocks
+    calls = message.tool_calls or []
+    echo = extra.get(ECHO)
+    if echo is not None and _is_true_to(echo, message):
+        assert isinstance(echo, list)  # noqa: S101  # Checked just now, but not in the type.
+        return echo
+    return blocks + [
+        call_block(call, f"{where}.tool_calls[{index}]") for index, call in enumerate(calls)
+    ]
+
+
+def _is_true_to(echo: JsonValue, message: AssistantMessage) -> bool:
+    """Whether Anthropic's content still says the same as the message.
+
+    If not, somebody edited the message, and their version counts. The thinking is then left
+    out, because it belongs to what the model really said.
+    """
+    try:
+        blocks = _BLOCKS.validate_python(echo)
+    except ValidationError:
+        return False
+    if any(isinstance(block, OtherBlock) for block in blocks):
+        return False
+    said = "".join(block.text for block in blocks if isinstance(block, TextBlock))
+    return said == _text(message) and same_calls(blocks, message.tool_calls or [])
+
+
+def _text(message: AssistantMessage) -> str:
+    if message.content is None or isinstance(message.content, str):
+        return message.content or ""
+    return _join(part.text for part in message.content if isinstance(part, TextPart))
+
+
+def _join(texts: Iterable[str]) -> str:
+    return "".join(texts)

@@ -10,6 +10,7 @@ from tallygate.core.errors import ErrorClass, InvalidRequestError
 from tallygate.core.openai.chat import JsonSchemaFormat
 from tallygate.providers.anthropic.messages import transcode_messages
 from tallygate.providers.anthropic.response import decode_message
+from tallygate.providers.anthropic.tools import tool_fields
 from tallygate.providers.anthropic.wire import ModelPage
 from tallygate.providers.http_adapter import HttpAdapter, class_of_status
 from tallygate.providers.param_support import (
@@ -52,15 +53,15 @@ _TRANSLATED = {
     "max_tokens",
     "max_completion_tokens",
     "stop",
+    "tools",
+    "tool_choice",
+    "parallel_tool_calls",
     "response_format",
     "reasoning_effort",
 }
 _REJECTED = {
     FORCED_TOOL_CHOICE,
     PREFILL,
-    "tools",
-    "tool_choice",
-    "parallel_tool_calls",
     "n",
     "logprobs",
     "top_logprobs",
@@ -123,6 +124,7 @@ class AnthropicAdapter(HttpAdapter):
             "max_tokens": limit,
             **system,
             "messages": messages,
+            **tool_fields(request),
         }
         if request.stop:
             body["stop_sequences"] = (
