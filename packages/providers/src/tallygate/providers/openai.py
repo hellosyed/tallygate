@@ -113,6 +113,8 @@ class OpenAIAdapter(HttpAdapter):
 class OpenAIStreamReader:
     def __init__(self, *, show_usage: bool) -> None:
         self._show_usage = show_usage
+        self._may_skip = False
+        """The provider has sent content in the right format, so it knows how to."""
         self.is_done = False
 
     @property
@@ -124,11 +126,29 @@ class OpenAIStreamReader:
         if event.data == b"[DONE]":
             self.is_done = True
             return None
+        if self._may_skip and self._is_ordinary(event.data):
+            return StreamPart(data=encode(event.data), has_content=True)
         chunk, data = self._chunk(event.data)
         if chunk.usage is not None and not chunk.choices and not self._show_usage:
             # The gateway asked for this one, not the caller.
             return StreamPart(data=b"", usage=chunk.usage)
-        return StreamPart(data=encode(data), has_content=has_content(chunk), usage=chunk.usage)
+        shows = has_content(chunk)
+        self._may_skip = self._may_skip or shows
+        return StreamPart(data=encode(data), has_content=shows, usage=chunk.usage)
+
+    def _is_ordinary(self, data: bytes) -> bool:
+        """Whether this chunk has only content, so that it can be passed on without reading it.
+
+        In JSON, a quote inside a text has a backslash before it. So these names, with both
+        quotes, can only be names. When in doubt the answer is no, and the chunk is read.
+        """
+        return (
+            data.startswith(b'{"')
+            and data.endswith(b"}")
+            and b'"error"' not in data
+            and data.count(b'"usage"') == data.count(b'"usage":null')
+            and 0 < data.count(b'"finish_reason":') == data.count(b'"finish_reason":null')
+        )
 
     def _chunk(self, data: bytes) -> tuple[ChatCompletionChunk, bytes]:
         """The chunk, and the JSON to send to the caller."""

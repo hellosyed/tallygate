@@ -8,6 +8,7 @@ import re
 from abc import abstractmethod
 from contextlib import aclosing, asynccontextmanager, suppress
 from datetime import timedelta
+from functools import partial
 from typing import TYPE_CHECKING, ClassVar, Protocol, override
 
 from pydantic import JsonValue, ValidationError
@@ -16,7 +17,7 @@ from pydantic_core import from_json
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.providers.adapter import Answer, ProviderAdapter, StreamPart
 from tallygate.providers.http import UpstreamRequest
-from tallygate.providers.offload import offload
+from tallygate.providers.offload import INLINE_BYTES, offload
 from tallygate.providers.sse import EventTooLargeError, SSEDecoder
 
 if TYPE_CHECKING:
@@ -151,12 +152,34 @@ class HttpAdapter(ProviderAdapter):
                 raise UpstreamError(
                     ErrorClass.SERVER_ERROR, "The provider sent an event that is too large."
                 ) from error
-            for event in events:
-                part = await self._understand(lambda: reader.read(event), size=len(event.data))  # noqa: B023
-                if part is not None:
-                    yield part
-                if reader.is_done:
-                    return
+            data: list[bytes] = []
+            has_content = False
+            usage = None
+            problem = None
+            try:
+                for event in events:
+                    part = (
+                        reader.read(event)
+                        if len(event.data) <= INLINE_BYTES
+                        else await offload(partial(reader.read, event), size=len(event.data))
+                    )
+                    if part is not None:
+                        data.append(part.data)
+                        has_content = has_content or part.has_content
+                        usage = part.usage or usage
+                    if reader.is_done:
+                        break
+            except (ProviderFailedError, ValidationError) as error:
+                problem = self._explained(error)
+            except UpstreamError as error:
+                problem = error
+            if data:
+                # Together, because every write to the client costs more than the reading.
+                yield StreamPart(data=b"".join(data), has_content=has_content, usage=usage)
+            if problem is not None:
+                raise problem
+            if reader.is_done:
+                return
         if not reader.may_end:
             raise UpstreamError(ErrorClass.SERVER_ERROR, "The provider's answer ended too early.")
 
@@ -191,17 +214,19 @@ class HttpAdapter(ProviderAdapter):
         """Read something from the provider. What cannot be read is the provider's fault."""
         try:
             return await offload(read, size=size)
-        except ProviderFailedError as error:
-            problem = self._failure(error.status, error.detail, None)
-        except ValidationError as error:
-            details = error.errors(include_input=False, include_url=False)[:3]
-            # Only where, never what: the answer must not end up in a log.
-            places = [".".join(map(str, item["loc"])) for item in details]
-            logger.warning("cannot read the answer of provider %s: %s", self._endpoint.name, places)
-            problem = UpstreamError(
-                ErrorClass.SERVER_ERROR, "The provider sent an answer that the gateway cannot read."
-            )
-        raise problem
+        except (ProviderFailedError, ValidationError) as error:
+            raise self._explained(error) from error
+
+    def _explained(self, problem: ProviderFailedError | ValidationError) -> UpstreamError:
+        if isinstance(problem, ProviderFailedError):
+            return self._failure(problem.status, problem.detail, None)
+        details = problem.errors(include_input=False, include_url=False)[:3]
+        # Only where, never what: the answer must not end up in a log.
+        places = [".".join(map(str, item["loc"])) for item in details]
+        logger.warning("cannot read the answer of provider %s: %s", self._endpoint.name, places)
+        return UpstreamError(
+            ErrorClass.SERVER_ERROR, "The provider sent an answer that the gateway cannot read."
+        )
 
     def _failure(
         self, status: int, detail: Mapping[str, JsonValue], retry_after: timedelta | None

@@ -60,13 +60,27 @@ class UpstreamResponse:
         self._idle = idle
 
     async def chunks(self) -> AsyncGenerator[bytes]:
-        """The body as it arrives. Can be used once."""
-        async with _limit(asyncio.timeout_at(self._first_byte_by), "did not answer in time"):
-            chunk = await anext(self._body, None)
-        while chunk is not None:
-            yield chunk
-            async with _limit(asyncio.timeout(self._idle), "stopped answering"):
+        """The body as it arrives. Can be used once.
+
+        There is one timeout for all pieces, and it is off while the caller works on one. A new
+        timeout for each piece would cost more than reading the piece.
+        """
+        now = asyncio.get_running_loop().time
+        limit = asyncio.timeout_at(self._first_byte_by)
+        problem = "did not answer in time"
+        try:
+            async with limit:
                 chunk = await anext(self._body, None)
+                problem = "stopped answering"
+                while chunk is not None:
+                    limit.reschedule(None)
+                    yield chunk
+                    limit.reschedule(now() + self._idle)
+                    chunk = await anext(self._body, None)
+        except TimeoutError as error:
+            if not limit.expired():
+                raise
+            raise UpstreamError(ErrorClass.TIMEOUT, f"The provider {problem}.") from error
 
     async def read(self, max_bytes: int = DEFAULT_MAX_BODY_BYTES) -> bytes:
         """The whole body."""

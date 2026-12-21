@@ -8,12 +8,15 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic_core import to_json
 
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.core.openai.embeddings import EmbeddingRequest
-from tallygate.providers.openai import OpenAIAdapter
+from tallygate.providers.openai import OpenAIAdapter, OpenAIStreamReader
 from tallygate.providers.registry import adapter_type
-from tallygate.providers.sse import DONE, encode
+from tallygate.providers.sse import DONE, ServerSentEvent, encode
 from tallygate.testing.golden import canonical, golden_files
 from tallygate.testing.upstream import (
     DEPLOYMENT,
@@ -50,6 +53,11 @@ def chunk(delta: JsonValue = None, **fields: JsonValue) -> dict[str, JsonValue]:
 
 def events(*chunks: JsonValue) -> bytes:
     return b"".join(encode(json.dumps(item).encode()) for item in chunks)
+
+
+def compact(*chunks: JsonValue) -> bytes:
+    """Without spaces, as OpenAI sends it."""
+    return b"".join(encode(to_json(item)) for item in chunks)
 
 
 def test_it_is_installed() -> None:
@@ -106,13 +114,13 @@ async def test_what_another_provider_added_is_not_sent() -> None:
 
 async def test_usage_is_always_asked_for_and_only_shown_on_request() -> None:
     """The gateway has to know what every answer costs."""
-    stream = events(
-        chunk({"role": "assistant", "content": ""}, usage=None),
-        chunk({"content": "hi"}, usage=None),
-        chunk(usage=USAGE),
-    )
+    pieces = [
+        events(chunk({"role": "assistant", "content": ""}, usage=None)),
+        events(chunk({"content": "hi"}, usage=None)),
+        events(chunk(usage=USAGE)),
+    ]
     for options, shown in [({}, 2), ({"stream_options": SHOW_USAGE}, 3)]:
-        client = CannedClient.events(stream + DONE)
+        client = CannedClient.events(*pieces, DONE)
         result = await streamed(
             adapter(OpenAIAdapter, client), chat_request(stream=True, **options)
         )
@@ -159,6 +167,48 @@ async def test_what_came_before_an_error_is_delivered() -> None:
     assert caught.value.error_class is ErrorClass.SERVER_ERROR
     assert "secret" not in caught.value.message
     assert len(result.chunks) == 1
+
+
+async def test_ordinary_chunks_are_not_read_after_the_first_words() -> None:
+    """Reading them costs time. This one shows the difference, because it is not valid."""
+    first = chunk({"content": "hi"})
+    unread = chunk({"content": "!"}, created="yesterday")
+    client = CannedClient.events(compact(first), compact(unread), DONE)
+    result = await streamed(adapter(OpenAIAdapter, client), chat_request(stream=True))
+    assert result.chunks == [first, unread]
+    for pieces in ([unread], [first, {**unread, "usage": USAGE}], [first, {**unread, "error": 1}]):
+        client = CannedClient.events(compact(*pieces), DONE)
+        with pytest.raises(UpstreamError):
+            await streamed(adapter(OpenAIAdapter, client), chat_request(stream=True))
+
+
+def ordinary(text: str, reason: str | None, usage: JsonValue, twice: bool) -> JsonValue:
+    choice: JsonValue = {"index": 0, "delta": {"content": text}, "finish_reason": reason}
+    other: JsonValue = {"index": 1, "delta": {"content": text}, "finish_reason": None}
+    return chunk({}, usage=usage, choices=[choice, other] if twice else [choice])
+
+
+words = st.sampled_from(["a", '"usage":null', '"finish_reason":null', '"error"', "\\", '"', "}"])
+some_chunks = st.builds(
+    ordinary,
+    st.lists(words).map("".join),
+    st.sampled_from([None, None, None, "stop"]),
+    st.sampled_from([None, None, USAGE]),
+    st.booleans(),
+)
+
+
+@given(chunks=st.lists(some_chunks, max_size=6), show_usage=st.booleans())
+def test_not_reading_a_chunk_changes_nothing(chunks: list[JsonValue], show_usage: bool) -> None:
+    short = OpenAIStreamReader(show_usage=show_usage)
+    for item in chunks:
+        event = ServerSentEvent(to_json(item))
+        # A new reader has seen nothing yet, so it reads every chunk.
+        full = OpenAIStreamReader(show_usage=show_usage).read(event)
+        part = short.read(event)
+        assert part is not None
+        assert full is not None
+        assert (part.data, part.usage) == (full.data, full.usage)
 
 
 @pytest.mark.parametrize(

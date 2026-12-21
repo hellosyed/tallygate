@@ -12,6 +12,7 @@ DONE = b"data: [DONE]\n\n"
 """How OpenAI ends a stream."""
 
 DEFAULT_MAX_EVENT_BYTES = 16 * 1024 * 1024
+_SIMPLE_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +48,11 @@ class SSEDecoder:
         if self._after_cr:
             self._after_cr = False
             piece = piece.removeprefix(b"\n")
+        if not self._size and len(piece) <= min(_SIMPLE_BYTES, self._max_event_bytes):
+            whole = _whole_events(piece)
+            if whole is not None:
+                self._at_start = False
+                return whole
         events: list[ServerSentEvent] = []
         # On bytes, this splits at CR, LF and CRLF only, exactly as the standard does.
         for part in piece.splitlines(keepends=True):
@@ -84,6 +90,26 @@ class SSEDecoder:
     def _check_size(self) -> None:
         if self._size > self._max_event_bytes:
             raise EventTooLargeError(f"an event is larger than {self._max_event_bytes} bytes")
+
+
+def _whole_events(piece: bytes) -> list[ServerSentEvent] | None:
+    """The events in a piece that has nothing else, or None if it is not that simple.
+
+    Providers send nearly every event like this, and looking at each line takes longer.
+    """
+    if not piece.endswith(b"\n\n") or b"\r" in piece:
+        return None
+    events = []
+    for block in piece[:-2].split(b"\n\n"):
+        name = None
+        data = block
+        if block.startswith(b"event: "):
+            first, _, data = block.partition(b"\n")
+            name = first[7:].decode(errors="replace") or None
+        if not data.startswith(b"data: ") or b"\n" in data:
+            return None
+        events.append(ServerSentEvent(data[6:], name))
+    return events
 
 
 def encode(data: bytes, event: str | None = None) -> bytes:
