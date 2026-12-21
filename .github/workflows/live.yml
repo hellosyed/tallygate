@@ -1,0 +1,51 @@
+name: Live providers
+
+# Checks the adapters against the real APIs, which change without notice. This costs a few cents a
+# night. It does nothing until the repository has at least one of the two secrets.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live
+  cancel-in-progress: false
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  contract:
+    name: Contract with live providers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Look for keys
+        id: keys
+        env:
+          FOUND: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.OPENAI_API_KEY != '' }}
+        run: |
+          echo "found=$FOUND" >> "$GITHUB_OUTPUT"
+          if [ "$FOUND" != true ]; then
+            echo "No provider keys are configured, so there is nothing to check." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.keys.outputs.found == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - if: steps.keys.outputs.found == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: steps.keys.outputs.found == 'true'
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - if: steps.keys.outputs.found == 'true'
+        run: uv sync --all-packages
+      - if: steps.keys.outputs.found == 'true'
+        run: just live
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          TALLYGATE_LIVE_ANTHROPIC_MODEL: ${{ vars.TALLYGATE_LIVE_ANTHROPIC_MODEL }}
+          TALLYGATE_LIVE_OPENAI_MODEL: ${{ vars.TALLYGATE_LIVE_OPENAI_MODEL }}

@@ -31,7 +31,7 @@ fmt:
 
 # Run the unit tests. Extra arguments go to pytest.
 test *args:
-    uv run pytest -m "not integration and not e2e" {{ args }}
+    uv run pytest -m "not integration and not e2e and not live" {{ args }}
 
 # Run the tests that start real Postgres, Redis and ClickHouse containers.
 test-integration *args:
@@ -40,6 +40,10 @@ test-integration *args:
 # Run the OpenAI SDK against real `tallygate` processes. Needs no Docker.
 e2e *args:
     uv run pytest -m e2e {{ args }}
+
+# Check the adapters against the real APIs, for a few cents. Skips providers without a key.
+live *args:
+    uv run pytest -m live {{ args }}
 
 # Run the gateway on port 8080 in front of a fake provider.
 dev:
