@@ -96,10 +96,11 @@ class ProviderSettings(ConfigModel):
 
 class ProviderSpec(ConfigModel):
     type: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
-    """The adapter to use: `openai`, `anthropic`, `openai_compatible`, `fake`, or the name of one
-    that an installed package adds."""
+    """The adapter to use: `openai`, `anthropic`, `vllm`, `ollama`, `openai_compatible`, `fake`, or
+    the name of one that an installed package adds."""
     base_url: Annotated[str, AfterValidator(_upstream_url)] | None = None
-    """Where to send requests. Required for `openai_compatible`; others know their own."""
+    """Where to send requests. Required for `vllm`, `openai_compatible` and `fake`; others know
+    their own."""
     credential: Name | None = None
     """The name of a Credential. Leave it out for servers that need none."""
     settings: ProviderSettings = ProviderSettings()

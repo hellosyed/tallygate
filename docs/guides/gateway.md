@@ -93,8 +93,18 @@ spec:
   credential: openai-key
 ```
 
+These are the provider types:
+
+| Type | For |
+| --- | --- |
+| `openai` | OpenAI |
+| `vllm`, `ollama` | A vLLM or Ollama server. Ollama has a default address, `http://localhost:11434/v1` |
+| `openai_compatible` | Any other server that speaks the OpenAI format. It needs a `baseUrl` |
+| `fake` | The [fake provider](fake-provider.md) |
+
+Servers that only almost speak the OpenAI format are common. For all types but `openai`, the gateway fills in fields that are missing from an answer, such as `id`, `created` or `finish_reason`, turns the `developer` role into `system`, and accepts a stream without `[DONE]` at its end if there was a finish reason. Installed packages can [add types](../architecture.md) through the entry point group `tallygate.providers`.
+
 For now the file is read once, at the start, and these limits apply:
 
-- Providers must speak the OpenAI format: `openai`, `openai_compatible` or `fake`.
 - Each route sends everything to one deployment, the enabled one with the lowest `priority` number. The others are only checked.
 - Something the gateway cannot do yet, such as weighted routing, a cache or a budget, stops it at the start instead of being ignored.

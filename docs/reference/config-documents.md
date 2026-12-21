@@ -96,8 +96,8 @@ spec:
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.type` | string | required | The adapter to use: `openai`, `anthropic`, `openai_compatible`, `fake`, or the name of one that an installed package adds. |
-| `spec.baseUrl` | string |  | Where to send requests. Required for `openai_compatible`; others know their own. |
+| `spec.type` | string | required | The adapter to use: `openai`, `anthropic`, `vllm`, `ollama`, `openai_compatible`, `fake`, or the name of one that an installed package adds. |
+| `spec.baseUrl` | string |  | Where to send requests. Required for `vllm`, `openai_compatible` and `fake`; others know their own. |
 | `spec.credential` | [name](#name) |  | The name of a Credential. Leave it out for servers that need none. |
 | `spec.settings.organization` | string |  | Sent to OpenAI as the `OpenAI-Organization` header. |
 | `spec.settings.apiVersion` | string |  | Sent to Anthropic as the `anthropic-version` header. |

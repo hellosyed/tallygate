@@ -75,7 +75,7 @@
       "additionalProperties": false,
       "properties": {
         "type": {
-          "description": "The adapter to use: `openai`, `anthropic`, `openai_compatible`, `fake`, or the name of one\nthat an installed package adds.",
+          "description": "The adapter to use: `openai`, `anthropic`, `vllm`, `ollama`, `openai_compatible`, `fake`, or\nthe name of one that an installed package adds.",
           "pattern": "^[a-z][a-z0-9_]*$",
           "type": "string"
         },
@@ -89,7 +89,7 @@
             }
           ],
           "default": null,
-          "description": "Where to send requests. Required for `openai_compatible`; others know their own."
+          "description": "Where to send requests. Required for `vllm`, `openai_compatible` and `fake`; others know\ntheir own."
         },
         "credential": {
           "anyOf": [
