@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "BudgetSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/Scope",
+          "description": "What spends from the budget."
+        },
+        "period": {
+          "description": "How often the budget starts again.",
+          "enum": [
+            "day",
+            "week",
+            "month"
+          ],
+          "type": "string"
+        },
+        "limitUsd": {
+          "$ref": "#/$defs/Usd"
+        },
+        "action": {
+          "default": "block",
+          "description": "At the limit: `block` refuses requests, `alert` only reports it.",
+          "enum": [
+            "block",
+            "alert"
+          ],
+          "type": "string"
+        },
+        "alertAt": {
+          "default": [
+            50,
+            80,
+            100
+          ],
+          "description": "The percentages of the limit to report.",
+          "items": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "timezone": {
+          "default": "UTC",
+          "description": "The IANA time zone in which a period starts at midnight.",
+          "type": "string"
+        },
+        "onStoreFailure": {
+          "$ref": "#/$defs/OnStoreFailure",
+          "default": "fail_open",
+          "description": "When Redis is unavailable: `fail_open` keeps serving with approximate local limits,\n`fail_closed` refuses requests."
+        }
+      },
+      "required": [
+        "scope",
+        "period",
+        "limitUsd"
+      ],
+      "title": "BudgetSpec",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "OnStoreFailure": {
+      "enum": [
+        "fail_open",
+        "fail_closed"
+      ],
+      "type": "string"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "description": "What something applies to. Set exactly one field.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "org": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`true` for the whole organisation."
+        },
+        "team": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a team."
+        },
+        "project": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a project."
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a route."
+        },
+        "key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9]{8}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The public prefix of a gateway key: the 8 characters after `tg-live-`."
+        }
+      },
+      "title": "Scope",
+      "type": "object"
+    },
+    "Usd": {
+      "anyOf": [
+        {
+          "maximum": 1000000000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "pattern": "^[0-9]{1,10}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "description": "How much something can spend in a period.",
+  "properties": {
+    "apiVersion": {
+      "const": "tallygate.dev/v1alpha1",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Budget",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/BudgetSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Budget",
+  "type": "object"
+}

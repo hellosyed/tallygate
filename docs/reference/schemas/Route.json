@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Backoff": {
+      "additionalProperties": false,
+      "properties": {
+        "initialMs": {
+          "default": 200,
+          "description": "The wait before the second attempt. It doubles for each one after that.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "maxMs": {
+          "default": 2000,
+          "description": "The longest wait.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "jitter": {
+          "default": "full",
+          "description": "`full` waits a random part of the time, so that clients do not retry in step.",
+          "enum": [
+            "full",
+            "none"
+          ],
+          "type": "string"
+        }
+      },
+      "title": "Backoff",
+      "type": "object"
+    },
+    "Cache": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Answer identical requests from the cache.",
+          "type": "boolean"
+        },
+        "ttlSeconds": {
+          "default": 300,
+          "description": "How long an answer can be reused.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Cache",
+      "type": "object"
+    },
+    "ErrorClassName": {
+      "description": "What went wrong at a provider. Retries and fallbacks depend on this, never on a status.",
+      "enum": [
+        "rate_limited",
+        "overloaded",
+        "timeout",
+        "server_error",
+        "auth_error",
+        "bad_request",
+        "content_filtered",
+        "context_length"
+      ],
+      "title": "ErrorClass",
+      "type": "string"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "Retry": {
+      "additionalProperties": false,
+      "properties": {
+        "maxAttempts": {
+          "default": 3,
+          "description": "The most attempts for one request over all targets, including the first.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "retryOn": {
+          "default": [
+            "rate_limited",
+            "overloaded",
+            "timeout",
+            "server_error"
+          ],
+          "description": "The kinds of failure worth another attempt.",
+          "items": {
+            "$ref": "#/$defs/ErrorClassName"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "backoff": {
+          "$ref": "#/$defs/Backoff",
+          "default": {
+            "initialMs": 200,
+            "maxMs": 2000,
+            "jitter": "full"
+          }
+        }
+      },
+      "title": "Retry",
+      "type": "object"
+    },
+    "RouteSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "default": "priority",
+          "description": "How to choose among the targets.",
+          "enum": [
+            "priority",
+            "weighted"
+          ],
+          "type": "string"
+        },
+        "targets": {
+          "description": "The deployments that can answer. Each can be listed once.",
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "retry": {
+          "$ref": "#/$defs/Retry",
+          "default": {
+            "maxAttempts": 3,
+            "retryOn": [
+              "rate_limited",
+              "overloaded",
+              "timeout",
+              "server_error"
+            ],
+            "backoff": {
+              "initialMs": 200,
+              "jitter": "full",
+              "maxMs": 2000
+            }
+          }
+        },
+        "timeouts": {
+          "$ref": "#/$defs/Timeouts",
+          "default": {
+            "connectMs": 2000,
+            "firstByteMs": 30000,
+            "idleMs": 60000,
+            "totalMs": 300000
+          }
+        },
+        "cache": {
+          "$ref": "#/$defs/Cache",
+          "default": {
+            "enabled": false,
+            "ttlSeconds": 300
+          }
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "title": "RouteSpec",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "deployment": {
+          "$ref": "#/$defs/Name",
+          "description": "The name of a Deployment."
+        },
+        "priority": {
+          "default": 1,
+          "description": "For the `priority` strategy: lower numbers first, equal numbers in the order listed.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "weight": {
+          "default": 1,
+          "description": "For the `weighted` strategy: this target's share of traffic, relative to the others.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "deployment"
+      ],
+      "title": "Target",
+      "type": "object"
+    },
+    "Timeouts": {
+      "additionalProperties": false,
+      "properties": {
+        "connectMs": {
+          "default": 2000,
+          "description": "To open a connection to the provider.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "firstByteMs": {
+          "default": 30000,
+          "description": "Until the provider starts to answer.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "idleMs": {
+          "default": 60000,
+          "description": "Between two chunks of a stream.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "totalMs": {
+          "default": 300000,
+          "description": "For the whole request, including retries.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Timeouts",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A model alias. Callers send the route's name as `model`.",
+  "properties": {
+    "apiVersion": {
+      "const": "tallygate.dev/v1alpha1",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Route",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/RouteSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Route",
+  "type": "object"
+}

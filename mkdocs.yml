@@ -40,6 +40,8 @@ validation:
 nav:
   - Home: index.md
   - Architecture: architecture.md
+  - Reference:
+      - Config documents: reference/config-documents.md
   - Development: development.md
   - Decisions:
       - adr/index.md

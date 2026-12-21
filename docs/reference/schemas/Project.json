@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "BodyLogging": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "none",
+          "description": "How much of prompts and answers to store. `metadata` stores their sizes but no text, and\n`redacted` removes what the guardrails find.",
+          "enum": [
+            "none",
+            "metadata",
+            "redacted",
+            "full"
+          ],
+          "type": "string"
+        },
+        "sampleRate": {
+          "default": 1.0,
+          "description": "The share of requests to store, from 0 to 1.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "ttlDays": {
+          "default": 30,
+          "description": "Days until stored bodies are deleted.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "BodyLogging",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "ProjectSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "team": {
+          "$ref": "#/$defs/Name",
+          "description": "The name of the Team that owns the project."
+        },
+        "displayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Shown in the console in place of the name."
+        },
+        "bodyLogging": {
+          "$ref": "#/$defs/BodyLogging",
+          "default": {
+            "mode": "none",
+            "sampleRate": 1.0,
+            "ttlDays": 30
+          }
+        }
+      },
+      "required": [
+        "team"
+      ],
+      "title": "ProjectSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "An application. Gateway keys belong to a project.",
+  "properties": {
+    "apiVersion": {
+      "const": "tallygate.dev/v1alpha1",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Project",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/ProjectSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Project",
+  "type": "object"
+}

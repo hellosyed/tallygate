@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AlertSinkSpec": {
+      "discriminator": {
+        "mapping": {
+          "email": "#/$defs/EmailSink",
+          "slack": "#/$defs/WebhookSink",
+          "webhook": "#/$defs/WebhookSink"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/WebhookSink"
+        },
+        {
+          "$ref": "#/$defs/EmailSink"
+        }
+      ]
+    },
+    "EmailAddress": {
+      "pattern": "^[^@\\s]+@[^@\\s]+$",
+      "type": "string"
+    },
+    "EmailSink": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "email",
+          "type": "string"
+        },
+        "to": {
+          "items": {
+            "$ref": "#/$defs/EmailAddress"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "type",
+        "to"
+      ],
+      "title": "EmailSink",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "SecretSource": {
+      "additionalProperties": false,
+      "description": "Where to read a secret. Set exactly one field.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "env": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of an environment variable."
+        },
+        "file": {
+          "anyOf": [
+            {
+              "pattern": "^/.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The absolute path of a file. A newline at its end is ignored."
+        }
+      },
+      "title": "SecretSource",
+      "type": "object"
+    },
+    "WebhookSink": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "slack",
+            "webhook"
+          ],
+          "type": "string"
+        },
+        "urlFrom": {
+          "$ref": "#/$defs/SecretSource",
+          "description": "Where the URL is. Anyone who knows it can post to it, so it counts as a secret."
+        }
+      },
+      "required": [
+        "type",
+        "urlFrom"
+      ],
+      "title": "WebhookSink",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Where to send budget alerts.",
+  "properties": {
+    "apiVersion": {
+      "const": "tallygate.dev/v1alpha1",
+      "type": "string"
+    },
+    "kind": {
+      "const": "AlertSink",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/AlertSinkSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "AlertSink",
+  "type": "object"
+}

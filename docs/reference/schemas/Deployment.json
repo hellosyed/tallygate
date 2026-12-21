@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Capability": {
+      "enum": [
+        "chat",
+        "tools",
+        "vision",
+        "embeddings",
+        "json_schema"
+      ],
+      "type": "string"
+    },
+    "DeploymentSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "$ref": "#/$defs/Name",
+          "description": "The name of a Provider."
+        },
+        "upstreamModel": {
+          "description": "What the provider calls the model.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "capabilities": {
+          "description": "What the model can do. Requests that need more are not sent to it.",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "contextWindow": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most tokens a request and its answer can have together."
+        },
+        "maxOutputTokens": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most tokens an answer can have. Required for `chat`, because budgets reserve this much\nwhen a caller sets no limit."
+        },
+        "pricing": {
+          "$ref": "#/$defs/PricingSpec"
+        },
+        "tags": {
+          "default": [],
+          "description": "Your own labels, such as a region.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider",
+        "upstreamModel",
+        "capabilities",
+        "pricing"
+      ],
+      "title": "DeploymentSpec",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "PricingSpec": {
+      "additionalProperties": false,
+      "description": "What a deployment charges, in US dollars. Write 0 if something is free.",
+      "properties": {
+        "inputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million input tokens."
+        },
+        "outputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million output tokens, including reasoning. Write 0 for embeddings."
+        },
+        "cachedInputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens read from the provider's prompt cache. Without it, they cost the\nsame as other input."
+        },
+        "cacheWriteUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens written to the provider's prompt cache. Without it, they cost the\nsame as other input, which is too low for providers that charge extra."
+        },
+        "requestUsd": {
+          "$ref": "#/$defs/Usd",
+          "default": "0",
+          "description": "A fixed fee for every request."
+        }
+      },
+      "required": [
+        "inputUsdPerMillion",
+        "outputUsdPerMillion"
+      ],
+      "title": "PricingSpec",
+      "type": "object"
+    },
+    "Usd": {
+      "anyOf": [
+        {
+          "maximum": 1000000000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "pattern": "^[0-9]{1,10}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "description": "One model at one provider, with its limits and prices.",
+  "properties": {
+    "apiVersion": {
+      "const": "tallygate.dev/v1alpha1",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Deployment",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/DeploymentSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Deployment",
+  "type": "object"
+}

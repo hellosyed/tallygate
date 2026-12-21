@@ -1,0 +1,1301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AlertSink": {
+      "additionalProperties": false,
+      "description": "Where to send budget alerts.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "AlertSink",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/AlertSinkSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "AlertSink",
+      "type": "object"
+    },
+    "AlertSinkSpec": {
+      "discriminator": {
+        "mapping": {
+          "email": "#/$defs/EmailSink",
+          "slack": "#/$defs/WebhookSink",
+          "webhook": "#/$defs/WebhookSink"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/WebhookSink"
+        },
+        {
+          "$ref": "#/$defs/EmailSink"
+        }
+      ]
+    },
+    "Backoff": {
+      "additionalProperties": false,
+      "properties": {
+        "initialMs": {
+          "default": 200,
+          "description": "The wait before the second attempt. It doubles for each one after that.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "maxMs": {
+          "default": 2000,
+          "description": "The longest wait.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "jitter": {
+          "default": "full",
+          "description": "`full` waits a random part of the time, so that clients do not retry in step.",
+          "enum": [
+            "full",
+            "none"
+          ],
+          "type": "string"
+        }
+      },
+      "title": "Backoff",
+      "type": "object"
+    },
+    "Binding": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "title": "Binding",
+      "type": "object"
+    },
+    "BodyLogging": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "none",
+          "description": "How much of prompts and answers to store. `metadata` stores their sizes but no text, and\n`redacted` removes what the guardrails find.",
+          "enum": [
+            "none",
+            "metadata",
+            "redacted",
+            "full"
+          ],
+          "type": "string"
+        },
+        "sampleRate": {
+          "default": 1.0,
+          "description": "The share of requests to store, from 0 to 1.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "ttlDays": {
+          "default": 30,
+          "description": "Days until stored bodies are deleted.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "BodyLogging",
+      "type": "object"
+    },
+    "Budget": {
+      "additionalProperties": false,
+      "description": "How much something can spend in a period.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Budget",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/BudgetSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Budget",
+      "type": "object"
+    },
+    "BudgetSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/Scope",
+          "description": "What spends from the budget."
+        },
+        "period": {
+          "description": "How often the budget starts again.",
+          "enum": [
+            "day",
+            "week",
+            "month"
+          ],
+          "type": "string"
+        },
+        "limitUsd": {
+          "$ref": "#/$defs/Usd"
+        },
+        "action": {
+          "default": "block",
+          "description": "At the limit: `block` refuses requests, `alert` only reports it.",
+          "enum": [
+            "block",
+            "alert"
+          ],
+          "type": "string"
+        },
+        "alertAt": {
+          "default": [
+            50,
+            80,
+            100
+          ],
+          "description": "The percentages of the limit to report.",
+          "items": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "timezone": {
+          "default": "UTC",
+          "description": "The IANA time zone in which a period starts at midnight.",
+          "type": "string"
+        },
+        "onStoreFailure": {
+          "$ref": "#/$defs/OnStoreFailure",
+          "default": "fail_open",
+          "description": "When Redis is unavailable: `fail_open` keeps serving with approximate local limits,\n`fail_closed` refuses requests."
+        }
+      },
+      "required": [
+        "scope",
+        "period",
+        "limitUsd"
+      ],
+      "title": "BudgetSpec",
+      "type": "object"
+    },
+    "Cache": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Answer identical requests from the cache.",
+          "type": "boolean"
+        },
+        "ttlSeconds": {
+          "default": 300,
+          "description": "How long an answer can be reused.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Cache",
+      "type": "object"
+    },
+    "Capability": {
+      "enum": [
+        "chat",
+        "tools",
+        "vision",
+        "embeddings",
+        "json_schema"
+      ],
+      "type": "string"
+    },
+    "Credential": {
+      "additionalProperties": false,
+      "description": "A provider's API key, by reference.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Credential",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/CredentialSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Credential",
+      "type": "object"
+    },
+    "CredentialSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "valueFrom": {
+          "$ref": "#/$defs/SecretSource",
+          "description": "Where the secret is. It never appears in the document itself."
+        }
+      },
+      "required": [
+        "valueFrom"
+      ],
+      "title": "CredentialSpec",
+      "type": "object"
+    },
+    "Deployment": {
+      "additionalProperties": false,
+      "description": "One model at one provider, with its limits and prices.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Deployment",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/DeploymentSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Deployment",
+      "type": "object"
+    },
+    "DeploymentSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "$ref": "#/$defs/Name",
+          "description": "The name of a Provider."
+        },
+        "upstreamModel": {
+          "description": "What the provider calls the model.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "capabilities": {
+          "description": "What the model can do. Requests that need more are not sent to it.",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "contextWindow": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most tokens a request and its answer can have together."
+        },
+        "maxOutputTokens": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most tokens an answer can have. Required for `chat`, because budgets reserve this much\nwhen a caller sets no limit."
+        },
+        "pricing": {
+          "$ref": "#/$defs/PricingSpec"
+        },
+        "tags": {
+          "default": [],
+          "description": "Your own labels, such as a region.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider",
+        "upstreamModel",
+        "capabilities",
+        "pricing"
+      ],
+      "title": "DeploymentSpec",
+      "type": "object"
+    },
+    "EmailAddress": {
+      "pattern": "^[^@\\s]+@[^@\\s]+$",
+      "type": "string"
+    },
+    "EmailSink": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "email",
+          "type": "string"
+        },
+        "to": {
+          "items": {
+            "$ref": "#/$defs/EmailAddress"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "type",
+        "to"
+      ],
+      "title": "EmailSink",
+      "type": "object"
+    },
+    "ErrorClassName": {
+      "description": "What went wrong at a provider. Retries and fallbacks depend on this, never on a status.",
+      "enum": [
+        "rate_limited",
+        "overloaded",
+        "timeout",
+        "server_error",
+        "auth_error",
+        "bad_request",
+        "content_filtered",
+        "context_length"
+      ],
+      "title": "ErrorClass",
+      "type": "string"
+    },
+    "HeaderName": {
+      "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$",
+      "type": "string"
+    },
+    "HeaderValue": {
+      "pattern": "^[\\x20-\\x7e]*$",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "OnStoreFailure": {
+      "enum": [
+        "fail_open",
+        "fail_closed"
+      ],
+      "type": "string"
+    },
+    "PluginName": {
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "type": "string"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "description": "A plugin, such as a guardrail, with its settings and where it applies.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Policy",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/PolicySpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Policy",
+      "type": "object"
+    },
+    "PolicySpec": {
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "$ref": "#/$defs/PluginName",
+          "description": "The name of an installed plugin."
+        },
+        "config": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "default": {},
+          "description": "Settings for the plugin, which checks them itself. Do not put secrets here.",
+          "type": "object"
+        },
+        "order": {
+          "default": 100,
+          "description": "Policies with lower numbers run first.",
+          "type": "integer"
+        },
+        "bindings": {
+          "default": [],
+          "description": "Where the policy applies. Without any, it does nothing.",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "title": "PolicySpec",
+      "type": "object"
+    },
+    "PricingSpec": {
+      "additionalProperties": false,
+      "description": "What a deployment charges, in US dollars. Write 0 if something is free.",
+      "properties": {
+        "inputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million input tokens."
+        },
+        "outputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million output tokens, including reasoning. Write 0 for embeddings."
+        },
+        "cachedInputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens read from the provider's prompt cache. Without it, they cost the\nsame as other input."
+        },
+        "cacheWriteUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens written to the provider's prompt cache. Without it, they cost the\nsame as other input, which is too low for providers that charge extra."
+        },
+        "requestUsd": {
+          "$ref": "#/$defs/Usd",
+          "default": "0",
+          "description": "A fixed fee for every request."
+        }
+      },
+      "required": [
+        "inputUsdPerMillion",
+        "outputUsdPerMillion"
+      ],
+      "title": "PricingSpec",
+      "type": "object"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "description": "An application. Gateway keys belong to a project.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Project",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/ProjectSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Project",
+      "type": "object"
+    },
+    "ProjectSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "team": {
+          "$ref": "#/$defs/Name",
+          "description": "The name of the Team that owns the project."
+        },
+        "displayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Shown in the console in place of the name."
+        },
+        "bodyLogging": {
+          "$ref": "#/$defs/BodyLogging",
+          "default": {
+            "mode": "none",
+            "sampleRate": 1.0,
+            "ttlDays": 30
+          }
+        }
+      },
+      "required": [
+        "team"
+      ],
+      "title": "ProjectSpec",
+      "type": "object"
+    },
+    "Provider": {
+      "additionalProperties": false,
+      "description": "An account with a model provider, or a model server of your own.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Provider",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/ProviderSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Provider",
+      "type": "object"
+    },
+    "ProviderSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "organization": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sent to OpenAI as the `OpenAI-Organization` header."
+        },
+        "apiVersion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sent to Anthropic as the `anthropic-version` header."
+        },
+        "extraHeaders": {
+          "additionalProperties": {
+            "$ref": "#/$defs/HeaderValue"
+          },
+          "default": {},
+          "description": "Added to every request. Headers that carry credentials are refused.",
+          "propertyNames": {
+            "$ref": "#/$defs/HeaderName"
+          },
+          "type": "object"
+        }
+      },
+      "title": "ProviderSettings",
+      "type": "object"
+    },
+    "ProviderSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The adapter to use: `openai`, `anthropic`, `openai_compatible`, `fake`, or the name of one\nthat an installed package adds.",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "baseUrl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where to send requests. Required for `openai_compatible`; others know their own."
+        },
+        "credential": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a Credential. Leave it out for servers that need none."
+        },
+        "settings": {
+          "$ref": "#/$defs/ProviderSettings",
+          "default": {
+            "organization": null,
+            "apiVersion": null,
+            "extraHeaders": {}
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ProviderSpec",
+      "type": "object"
+    },
+    "RateLimit": {
+      "additionalProperties": false,
+      "description": "How fast something can send requests.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "RateLimit",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/RateLimitSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "RateLimit",
+      "type": "object"
+    },
+    "RateLimitSpec": {
+      "additionalProperties": false,
+      "description": "Set at least one of the four limits.",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/Scope",
+          "description": "What shares the limit."
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Count only requests to this route."
+        },
+        "requestsPerMinute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "inputTokensPerMinute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "outputTokensPerMinute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "maxConcurrent": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most requests in progress at the same time."
+        },
+        "onStoreFailure": {
+          "$ref": "#/$defs/OnStoreFailure",
+          "default": "fail_open",
+          "description": "When Redis is unavailable: `fail_open` applies approximate local limits, `fail_closed`\nrefuses requests."
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "title": "RateLimitSpec",
+      "type": "object"
+    },
+    "Retry": {
+      "additionalProperties": false,
+      "properties": {
+        "maxAttempts": {
+          "default": 3,
+          "description": "The most attempts for one request over all targets, including the first.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "retryOn": {
+          "default": [
+            "rate_limited",
+            "overloaded",
+            "timeout",
+            "server_error"
+          ],
+          "description": "The kinds of failure worth another attempt.",
+          "items": {
+            "$ref": "#/$defs/ErrorClassName"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "backoff": {
+          "$ref": "#/$defs/Backoff",
+          "default": {
+            "initialMs": 200,
+            "maxMs": 2000,
+            "jitter": "full"
+          }
+        }
+      },
+      "title": "Retry",
+      "type": "object"
+    },
+    "Route": {
+      "additionalProperties": false,
+      "description": "A model alias. Callers send the route's name as `model`.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Route",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/RouteSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Route",
+      "type": "object"
+    },
+    "RouteSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "default": "priority",
+          "description": "How to choose among the targets.",
+          "enum": [
+            "priority",
+            "weighted"
+          ],
+          "type": "string"
+        },
+        "targets": {
+          "description": "The deployments that can answer. Each can be listed once.",
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "retry": {
+          "$ref": "#/$defs/Retry",
+          "default": {
+            "maxAttempts": 3,
+            "retryOn": [
+              "rate_limited",
+              "overloaded",
+              "timeout",
+              "server_error"
+            ],
+            "backoff": {
+              "initialMs": 200,
+              "jitter": "full",
+              "maxMs": 2000
+            }
+          }
+        },
+        "timeouts": {
+          "$ref": "#/$defs/Timeouts",
+          "default": {
+            "connectMs": 2000,
+            "firstByteMs": 30000,
+            "idleMs": 60000,
+            "totalMs": 300000
+          }
+        },
+        "cache": {
+          "$ref": "#/$defs/Cache",
+          "default": {
+            "enabled": false,
+            "ttlSeconds": 300
+          }
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "title": "RouteSpec",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "description": "What something applies to. Set exactly one field.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "org": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`true` for the whole organisation."
+        },
+        "team": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a team."
+        },
+        "project": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a project."
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a route."
+        },
+        "key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9]{8}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The public prefix of a gateway key: the 8 characters after `tg-live-`."
+        }
+      },
+      "title": "Scope",
+      "type": "object"
+    },
+    "SecretSource": {
+      "additionalProperties": false,
+      "description": "Where to read a secret. Set exactly one field.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "env": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of an environment variable."
+        },
+        "file": {
+          "anyOf": [
+            {
+              "pattern": "^/.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The absolute path of a file. A newline at its end is ignored."
+        }
+      },
+      "title": "SecretSource",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "deployment": {
+          "$ref": "#/$defs/Name",
+          "description": "The name of a Deployment."
+        },
+        "priority": {
+          "default": 1,
+          "description": "For the `priority` strategy: lower numbers first, equal numbers in the order listed.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "weight": {
+          "default": 1,
+          "description": "For the `weighted` strategy: this target's share of traffic, relative to the others.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "deployment"
+      ],
+      "title": "Target",
+      "type": "object"
+    },
+    "Team": {
+      "additionalProperties": false,
+      "description": "A group of people who share projects, budgets and limits.",
+      "properties": {
+        "apiVersion": {
+          "const": "tallygate.dev/v1alpha1",
+          "type": "string"
+        },
+        "kind": {
+          "const": "Team",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/TeamSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "Team",
+      "type": "object"
+    },
+    "TeamSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Shown in the console in place of the name."
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Your own labels, such as a cost centre.",
+          "type": "object"
+        }
+      },
+      "title": "TeamSpec",
+      "type": "object"
+    },
+    "Timeouts": {
+      "additionalProperties": false,
+      "properties": {
+        "connectMs": {
+          "default": 2000,
+          "description": "To open a connection to the provider.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "firstByteMs": {
+          "default": 30000,
+          "description": "Until the provider starts to answer.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "idleMs": {
+          "default": 60000,
+          "description": "Between two chunks of a stream.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "totalMs": {
+          "default": 300000,
+          "description": "For the whole request, including retries.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Timeouts",
+      "type": "object"
+    },
+    "Usd": {
+      "anyOf": [
+        {
+          "maximum": 1000000000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "pattern": "^[0-9]{1,10}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        }
+      ]
+    },
+    "WebhookSink": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "slack",
+            "webhook"
+          ],
+          "type": "string"
+        },
+        "urlFrom": {
+          "$ref": "#/$defs/SecretSource",
+          "description": "Where the URL is. Anyone who knows it can post to it, so it counts as a secret."
+        }
+      },
+      "required": [
+        "type",
+        "urlFrom"
+      ],
+      "title": "WebhookSink",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "AlertSink": "#/$defs/AlertSink",
+      "Budget": "#/$defs/Budget",
+      "Credential": "#/$defs/Credential",
+      "Deployment": "#/$defs/Deployment",
+      "Policy": "#/$defs/Policy",
+      "Project": "#/$defs/Project",
+      "Provider": "#/$defs/Provider",
+      "RateLimit": "#/$defs/RateLimit",
+      "Route": "#/$defs/Route",
+      "Team": "#/$defs/Team"
+    },
+    "propertyName": "kind"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Credential"
+    },
+    {
+      "$ref": "#/$defs/Provider"
+    },
+    {
+      "$ref": "#/$defs/Deployment"
+    },
+    {
+      "$ref": "#/$defs/Route"
+    },
+    {
+      "$ref": "#/$defs/Team"
+    },
+    {
+      "$ref": "#/$defs/Project"
+    },
+    {
+      "$ref": "#/$defs/Policy"
+    },
+    {
+      "$ref": "#/$defs/RateLimit"
+    },
+    {
+      "$ref": "#/$defs/Budget"
+    },
+    {
+      "$ref": "#/$defs/AlertSink"
+    }
+  ]
+}

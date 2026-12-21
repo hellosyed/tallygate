@@ -26,4 +26,4 @@ Config documents give prices in dollars, because people read price lists in doll
 - A recorded cost is never below the exact cost, and is above it by less than one micro-dollar per attempt. At a million attempts that is at most one dollar.
 - Costs add up the same in any order.
 - Totals computed from summed token counts can come out slightly lower than the sum of recorded costs. Reports must add up recorded costs, not recompute them.
-- **Not covered: prices that depend on the request.** Some models charge a higher rate for the whole request above a context length (272,000 input tokens on several OpenAI models), for a longer cache lifetime, for audio, or for another service tier. One deployment has one set of prices. Until that changes, limiting a deployment's context window to the cheaper range keeps its costs right.
+- **Not covered: prices that depend on the request.** Some models charge a higher rate for the whole request above a context length (272,000 input tokens on several OpenAI models), for a longer cache lifetime, for audio, or for another service tier. One deployment has one set of prices, so the recorded cost of such a request is too low.
