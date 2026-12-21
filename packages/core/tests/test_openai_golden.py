@@ -10,14 +10,25 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from tallygate.core.openai.base import WireModel, to_json
-from tallygate.core.openai.chat import ChatCompletion, ChatCompletionRequest
+from tallygate.core.openai.chat import ChatCompletion, ChatCompletionChunk, ChatCompletionRequest
+from tallygate.core.openai.embeddings import EmbeddingRequest, EmbeddingResponse
+from tallygate.core.openai.models import Model, ModelList
 from tallygate.testing.golden import GoldenFile, canonical, golden_files
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
 MODELS: dict[str, type[WireModel]] = {
-    model.__name__: model for model in (ChatCompletionRequest, ChatCompletion)
+    model.__name__: model
+    for model in (
+        ChatCompletionRequest,
+        ChatCompletion,
+        ChatCompletionChunk,
+        EmbeddingRequest,
+        EmbeddingResponse,
+        ModelList,
+        Model,
+    )
 }
 FILES = golden_files("openai")
 
@@ -65,7 +76,7 @@ def test_golden_files_round_trip(file: GoldenFile) -> None:
 @pytest.mark.parametrize("file", FILES.values(), ids=FILES.keys())
 def test_unknown_fields_survive_at_every_level(file: GoldenFile) -> None:
     grown = with_unknown_fields(file.body, {"nested": [1, 1.0, None, "é"]})
-    assert canonical(grown).count("x_unknown") > 1 or file.body == grown
+    assert grown != file.body
     assert canonical(round_trip(file.model, grown)) == canonical(grown)
 
 

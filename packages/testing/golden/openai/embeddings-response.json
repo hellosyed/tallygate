@@ -1,0 +1,24 @@
+{
+  "synthetic": true,
+  "source": "openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb, POST /embeddings, example",
+  "model": "EmbeddingResponse",
+  "body": {
+    "object": "list",
+    "data": [
+      {
+        "object": "embedding",
+        "embedding": [
+          0.26726124,
+          0.53452248,
+          0.80178373
+        ],
+        "index": 0
+      }
+    ],
+    "model": "text-embedding-3-small",
+    "usage": {
+      "prompt_tokens": 2,
+      "total_tokens": 2
+    }
+  }
+}

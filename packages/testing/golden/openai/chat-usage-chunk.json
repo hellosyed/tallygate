@@ -1,0 +1,22 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletionChunk",
+  "body": {
+    "id": "chatcmpl-3",
+    "object": "chat.completion.chunk",
+    "created": 1766300000,
+    "model": "gpt-6.2-sol",
+    "choices": [],
+    "service_tier": "default",
+    "usage": {
+      "prompt_tokens": 2400,
+      "completion_tokens": 10,
+      "total_tokens": 2410,
+      "prompt_tokens_details": {
+        "cached_tokens": 1600,
+        "cache_write_tokens": 400
+      }
+    }
+  }
+}

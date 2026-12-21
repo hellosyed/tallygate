@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "source": "openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb, GET /models/{model}, example \"Before shutdown (historical example)\"",
+  "model": "Model",
+  "body": {
+    "id": "gpt-4o-2024-05-13",
+    "object": "model",
+    "created": 1686935002,
+    "owned_by": "openai",
+    "shutdown_date": "2026-10-23"
+  }
+}

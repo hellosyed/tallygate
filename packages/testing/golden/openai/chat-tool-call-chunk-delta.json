@@ -1,0 +1,29 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletionChunk",
+  "body": {
+    "id": "chatcmpl-3",
+    "object": "chat.completion.chunk",
+    "created": 1766300000,
+    "model": "gpt-6.2-sol",
+    "choices": [
+      {
+        "index": 0,
+        "delta": {
+          "tool_calls": [
+            {
+              "index": 0,
+              "function": {
+                "arguments": "{\"city\""
+              }
+            }
+          ]
+        },
+        "finish_reason": null
+      }
+    ],
+    "usage": null,
+    "obfuscation": "r4N7"
+  }
+}

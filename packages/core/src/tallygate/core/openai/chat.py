@@ -297,3 +297,45 @@ class ChatCompletion(WireModel):
     choices: list[Choice]
     usage: CompletionUsage | None = None
     service_tier: str | None = None
+
+
+# Stream
+
+
+class FunctionCallDelta(WireModel):
+    name: str | None = None
+    arguments: str | None = None
+    """A fragment. The fragments with the same tool call index are joined in order."""
+
+
+class ToolCallDelta(WireModel):
+    """Part of a tool call. Only the first chunk of a call has its id, type and name."""
+
+    index: int
+    id: str | None = None
+    type: str | None = None
+    function: FunctionCallDelta | None = None
+
+
+class Delta(WireModel):
+    role: str | None = None
+    content: str | None = None
+    refusal: str | None = None
+    tool_calls: list[ToolCallDelta] | None = None
+
+
+class ChunkChoice(WireModel):
+    index: int
+    delta: Delta
+    finish_reason: str | None = None
+
+
+class ChatCompletionChunk(WireModel):
+    id: str
+    object: Literal["chat.completion.chunk"]
+    created: int
+    model: str
+    choices: list[ChunkChoice]
+    """Empty on the chunk that carries usage."""
+    usage: CompletionUsage | None = None
+    service_tier: str | None = None

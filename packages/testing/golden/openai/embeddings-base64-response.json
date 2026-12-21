@@ -1,0 +1,29 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "EmbeddingResponse",
+  "body": {
+    "object": "list",
+    "model": "text-embedding-3-small",
+    "data": [
+      {
+        "object": "embedding",
+        "index": 0,
+        "embedding": "AACAPwAAAAA="
+      },
+      {
+        "object": "embedding",
+        "index": 1,
+        "embedding": [
+          0,
+          1,
+          -0.5
+        ]
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 2,
+      "total_tokens": 2
+    }
+  }
+}
