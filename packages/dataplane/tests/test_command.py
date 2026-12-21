@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from tallygate.dataplane.command import dataplane
-from tallygate.dataplane.offload import INLINE_BYTES, offload
 from tallygate.dataplane.settings import DataplaneSettings
+from tallygate.providers.offload import INLINE_BYTES, offload
 
 EXAMPLE = Path(__file__).parents[3] / "examples" / "config" / "local.yaml"
 

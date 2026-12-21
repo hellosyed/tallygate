@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, ConfigDict, Discriminator, FailFast, Field, JsonValue
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 
 class WireModel(BaseModel):
@@ -38,6 +41,18 @@ class WireModel(BaseModel):
 def to_json(model: WireModel) -> bytes:
     """Encode a model for the wire. The only correct way to serialise a `WireModel`."""
     return model.model_dump_json(by_alias=True, exclude_unset=True).encode()
+
+
+def without[Model: WireModel](model: Model, names: Collection[str]) -> Model:
+    """A copy that looks as if these optional fields had never been sent."""
+    copied = model.model_copy()
+    for name in names:
+        copied.model_fields_set.discard(name)
+        if name in type(model).model_fields:
+            copied.__dict__[name] = type(model).model_fields[name].get_default()
+        else:
+            copied.__pydantic_extra__.pop(name, None)
+    return copied
 
 
 type Number = int | float

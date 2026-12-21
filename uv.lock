@@ -3012,6 +3012,7 @@ source = { editable = "packages/providers" }
 dependencies = [
     { name = "anyio" },
     { name = "httpcore2" },
+    { name = "pydantic" },
     { name = "tallygate-core" },
     { name = "tallygate-telemetry" },
 ]
@@ -3020,6 +3021,7 @@ dependencies = [
 requires-dist = [
     { name = "anyio", specifier = ">=4.16.0" },
     { name = "httpcore2", specifier = ">=2.18.1" },
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "tallygate-core", editable = "packages/core" },
     { name = "tallygate-telemetry", editable = "packages/telemetry" },
 ]
