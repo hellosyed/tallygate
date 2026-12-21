@@ -7,11 +7,18 @@ license = "Apache-2.0"
 requires-python = ">=3.12"
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
+    "httptools>=0.9.0",
     "pydantic>=2.14.4",
+    "starlette>=1.11.2",
     "tallygate-core",
     "tallygate-providers",
     "tallygate-store",
+    "uvicorn>=0.58.0",
+    "uvloop>=0.24.0; platform_system != 'Windows'",
 ]
+
+[project.entry-points."tallygate.commands"]
+fake-provider = "tallygate.testing.fake_provider.command:fake_provider"
 
 [tool.uv.sources]
 tallygate-core = { workspace = true }

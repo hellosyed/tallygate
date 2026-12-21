@@ -35,7 +35,7 @@ This starts everything TallyGate depends on and returns once all of it is health
 
 `just infra-down` stops it and keeps the data. `just infra-reset` also deletes the data.
 
-Every port is bound to loopback, because these logins are only suitable for a local machine. Prometheus uses 9091 so that 9090 stays free for the fake provider.
+Every port is bound to loopback, because these logins are only suitable for a local machine. Prometheus uses 9091 so that 9090 stays free for the [fake provider](guides/fake-provider.md).
 
 ## Tests
 

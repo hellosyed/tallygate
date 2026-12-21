@@ -9,7 +9,11 @@ dependencies = [
     "tallygate-config",
     "tallygate-core",
     "tallygate-sdk",
+    "typer>=0.29.5",
 ]
+
+[project.scripts]
+tallygate = "tallygate.cli.main:main"
 
 [tool.uv.sources]
 tallygate-config = { workspace = true }
