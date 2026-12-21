@@ -10,3 +10,122 @@ package = false
 
 [tool.uv.workspace]
 members = ["packages/*"]
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.18",
+    "mypy>=2.5.0",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+    "testcontainers>=4.15.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "A",     # shadowed builtins
+    "ANN",   # missing annotations
+    "ASYNC", # blocking calls in async code
+    "B",     # likely bugs
+    "BLE",   # blind excepts
+    "C4",
+    "DTZ",   # naive datetimes
+    "E",
+    "F",
+    "FA",    # from __future__ import annotations
+    "G",     # logging format
+    "I",
+    "N",
+    "PERF",
+    "PL",
+    "PT",
+    "PTH",
+    "RET",
+    "RUF",
+    "S",     # security
+    "SIM",
+    "T20",   # print
+    "TC",    # type-checking imports
+    "TRY",
+    "UP",
+    "W",
+]
+ignore = [
+    "TRY003", # long messages in exceptions are fine
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tallygate"]
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic needs these at runtime to build its validators.
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["PLR2004", "S101"]
+"tests/**" = ["PLR2004", "S101"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+namespace_packages = true
+explicit_package_bases = true
+# mypy does not expand globs here. A test checks that no package is missing.
+mypy_path = [
+    "$MYPY_CONFIG_FILE_DIR/packages/cache/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/cli/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/config/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/controlplane/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/core/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/dataplane/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/events/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/guardrails/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/ingestor/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/limits/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/plugins-api/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/providers/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/routing/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/sdk/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/store/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/telemetry/src",
+    "$MYPY_CONFIG_FILE_DIR/packages/testing/src",
+]
+files = ["packages/*/src", "tests"]
+disallow_any_explicit = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["packages", "tests"]
+addopts = ["--strict-config", "--strict-markers", "--import-mode=importlib", "-ra"]
+filterwarnings = ["error"]
+xfail_strict = true
+markers = [
+    "integration: needs Docker; starts real Postgres, Redis or ClickHouse",
+    "e2e: runs against the whole stack",
+]
+
+[tool.coverage.run]
+branch = true
+# The packages where a missed branch costs money or drops traffic.
+source_pkgs = [
+    "tallygate.config",
+    "tallygate.core",
+    "tallygate.dataplane",
+    "tallygate.limits",
+    "tallygate.providers",
+    "tallygate.routing",
+]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
