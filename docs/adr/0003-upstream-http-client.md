@@ -43,7 +43,7 @@ Each number is the median of five rounds, with the lowest and highest round in b
 | 160 | 8,000 | 0.6 ms | 3.9 ms | 63% |
 | 200 | 10,000 | 0.7 ms | 3.5 ms | 70% |
 
-Nothing slowed down yet at 10,000 chunks per second, but a process can use only one core, so it cannot do much more than about 14,000. That is an estimate from the processor time, not a measurement. With answers of 300 chunks it means about 45 streams per second for each process, so **300 streamed requests per second would need several processes**. The time added to each chunk was not measured, because the provider's own timers vary more than that.
+The median did not rise up to 10,000 chunks per second. The 99th percentile was within 4 ms of the direct requests, except at 160 streams, where it was 22 ms above them. A process can use only one core, so it cannot do much more than about 14,000. That is an estimate from the processor time, not a measurement. With answers of 300 chunks it means about 45 streams per second for each process, so **300 streamed requests per second would need several processes**. The time added to each chunk was not measured, because the provider's own timers vary more than that.
 
 How it was measured:
 
