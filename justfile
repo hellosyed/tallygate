@@ -1,4 +1,5 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set dotenv-load
 
 compose := "docker compose -f deploy/compose/docker-compose.yml"
 
@@ -31,3 +32,22 @@ fmt:
 # Run the unit tests. Extra arguments go to pytest.
 test *args:
     uv run pytest -m "not integration and not e2e" {{ args }}
+
+# Run the tests that start real Postgres, Redis and ClickHouse containers.
+test-integration *args:
+    uv run pytest -m integration {{ args }}
+
+# Start the local infrastructure and wait until it is healthy.
+infra-up:
+    {{ compose }} up --detach --build --wait --wait-timeout 180
+    curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:13133/
+    curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:16686/
+    @echo "Grafana http://localhost:3000  Jaeger http://localhost:16686  Prometheus http://localhost:9091"
+
+# Stop the local infrastructure and keep its data.
+infra-down:
+    {{ compose }} down
+
+# Stop the local infrastructure and delete its data.
+infra-reset:
+    {{ compose }} down --volumes
