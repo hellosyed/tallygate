@@ -48,6 +48,10 @@ dev:
     TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS=true \
     uv run tallygate dataplane
 
+# Measure how much time the gateway adds. Takes about three minutes.
+load:
+    uv run python tests/load/benchmark.py
+
 # Build the documentation and fail on any warning.
 docs:
     uv run --group docs mkdocs build --strict --quiet

@@ -57,3 +57,4 @@ nav:
       - adr/0006-money-and-rounding.md
       - adr/0007-wire-models.md
       - adr/0008-config-documents.md
+      - adr/0013-worker-model.md

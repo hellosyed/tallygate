@@ -1,0 +1,23 @@
+# 0013: One data plane process per pod
+
+Status: accepted, 2026-12-21.
+
+## Context
+
+One Python process uses about one processor core, because of the global interpreter lock. There are two ways to use more: several worker processes behind one port, or several pods with one process each.
+
+The gateway mostly waits for providers. Its own work for a request takes about a millisecond of processor time, as [0003](0003-upstream-http-client.md) shows, so one process goes a long way.
+
+## Decision
+
+- **One process with one event loop per pod**, to start with. More traffic means more pods.
+- `uvloop` and `httptools`, which are faster than the pure Python versions and need no changes to the code.
+- Work that depends on the size of a body goes to a thread when the body is large. A test fails if a callback holds up the event loop for more than 50 ms.
+
+## Consequences
+
+- Everything a process knows is in one place: the configuration snapshot, open connections, circuit breaker states and metrics. There is one value for each pod to look at, not one for each worker.
+- When a process dies or stalls, one pod is affected, and Kubernetes already knows what to do about that.
+- Memory for the configuration is not shared, so many small pods use more of it than one large pod with workers would.
+- A single request with a hundred thousand tiny messages can still hold up the others in its process for more than 100 ms. The JSON parser keeps the interpreter lock, so a thread does not help. If this happens in practice, parsing has to move to another process, or the number of messages needs a limit.
+- To be looked at again when the performance report is written, with the final set of features and in a real container.
