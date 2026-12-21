@@ -1,0 +1,379 @@
+[importlinter]
+root_packages =
+    tallygate.core
+    tallygate.config
+    tallygate.telemetry
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+
+[importlinter:contract:core]
+name = core imports only the standard library and third parties
+type = forbidden
+source_modules =
+    tallygate.core
+forbidden_modules =
+    tallygate.config
+    tallygate.telemetry
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:config]
+name = config imports only core
+type = forbidden
+source_modules =
+    tallygate.config
+forbidden_modules =
+    tallygate.telemetry
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:telemetry]
+name = telemetry imports only core
+type = forbidden
+source_modules =
+    tallygate.telemetry
+forbidden_modules =
+    tallygate.config
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:events]
+name = events imports only core
+type = forbidden
+source_modules =
+    tallygate.events
+forbidden_modules =
+    tallygate.config
+    tallygate.telemetry
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:plugins-api]
+name = plugins-api imports only core, config
+type = forbidden
+source_modules =
+    tallygate.plugins_api
+forbidden_modules =
+    tallygate.telemetry
+    tallygate.events
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:providers]
+name = providers imports only core, telemetry
+type = forbidden
+source_modules =
+    tallygate.providers
+forbidden_modules =
+    tallygate.config
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:routing]
+name = routing imports only core, config, providers, telemetry
+type = forbidden
+source_modules =
+    tallygate.routing
+forbidden_modules =
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:limits]
+name = limits imports only core, config, telemetry
+type = forbidden
+source_modules =
+    tallygate.limits
+forbidden_modules =
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:cache]
+name = cache imports only core, config, plugins-api
+type = forbidden
+source_modules =
+    tallygate.cache
+forbidden_modules =
+    tallygate.telemetry
+    tallygate.events
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:guardrails]
+name = guardrails imports only core, plugins-api
+type = forbidden
+source_modules =
+    tallygate.guardrails
+forbidden_modules =
+    tallygate.config
+    tallygate.telemetry
+    tallygate.events
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:store]
+name = store imports only core, config
+type = forbidden
+source_modules =
+    tallygate.store
+forbidden_modules =
+    tallygate.telemetry
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:dataplane]
+name = dataplane imports only core, config, telemetry, events, plugins-api, providers, routing, limits, cache, guardrails
+type = forbidden
+source_modules =
+    tallygate.dataplane
+forbidden_modules =
+    tallygate.store
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:controlplane]
+name = controlplane imports only core, config, telemetry, events, plugins-api, store
+type = forbidden
+source_modules =
+    tallygate.controlplane
+forbidden_modules =
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.dataplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:ingestor]
+name = ingestor imports only core, telemetry, events, store
+type = forbidden
+source_modules =
+    tallygate.ingestor
+forbidden_modules =
+    tallygate.config
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.sdk
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:sdk]
+name = sdk imports only core
+type = forbidden
+source_modules =
+    tallygate.sdk
+forbidden_modules =
+    tallygate.config
+    tallygate.telemetry
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.cli
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:cli]
+name = cli imports only core, config, sdk
+type = forbidden
+source_modules =
+    tallygate.cli
+forbidden_modules =
+    tallygate.telemetry
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.providers
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.store
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.testing
+allow_indirect_imports = True
+
+[importlinter:contract:testing]
+name = testing imports only core, providers, store
+type = forbidden
+source_modules =
+    tallygate.testing
+forbidden_modules =
+    tallygate.config
+    tallygate.telemetry
+    tallygate.events
+    tallygate.plugins_api
+    tallygate.routing
+    tallygate.limits
+    tallygate.cache
+    tallygate.guardrails
+    tallygate.dataplane
+    tallygate.controlplane
+    tallygate.ingestor
+    tallygate.sdk
+    tallygate.cli
+allow_indirect_imports = True
