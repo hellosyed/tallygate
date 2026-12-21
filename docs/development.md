@@ -53,9 +53,17 @@ Every port is bound to loopback, because these logins are only suitable for a lo
 | `just test --cov` | Unit tests, failing below 85 percent coverage of the core packages, as CI does | Nothing |
 | `just test-integration` | Tests against real datastores in throwaway containers | Docker |
 | `just e2e` | The OpenAI SDK against a real gateway and fake provider | Nothing |
+| `just live` | The adapters against the real APIs of Anthropic and OpenAI, for a few cents. It skips providers without a key in `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | Keys |
 | `just load` | A measurement of the time the gateway adds. It takes about three minutes, and the numbers are only good for comparing | Nothing |
 | `just docs` | A strict build of this site | Nothing |
 | `just audit` | A check of locked dependencies for known vulnerabilities | Network |
+
+## Live providers
+
+Nothing in `just test` or in the checks of a pull request calls a real provider. Two things do, and only with a key:
+
+- `just live` asks Anthropic and OpenAI a few small questions, including a tool loop with and without Claude's thinking. The workflow `live.yml` runs it every night. Without the repository secrets `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` it ends at once and does nothing.
+- `scripts/record_golden.py` records the golden files in `packages/testing/golden/exchanges` again. They are all written by hand from the documentation so far.
 
 ## Generated pages
 

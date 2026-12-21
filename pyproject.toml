@@ -138,6 +138,7 @@ xfail_strict = true
 markers = [
     "integration: needs Docker; starts real Postgres, Redis or ClickHouse",
     "e2e: runs against the whole stack",
+    "live: sends requests to real providers, which cost money; skipped without keys",
 ]
 
 [tool.coverage.run]
