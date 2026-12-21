@@ -1,0 +1,12 @@
+# Changelog
+
+Notable changes are listed here, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Workspace with 17 typed packages and enforced import boundaries.
+- Local infrastructure stack: Postgres, Redis, ClickHouse, OpenTelemetry collector, Jaeger, Prometheus and Grafana.
+- Continuous integration for linting, types, tests, dependency audits and secret scanning.
+- Documentation site with the target architecture and the first decision records.

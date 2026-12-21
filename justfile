@@ -37,6 +37,14 @@ test *args:
 test-integration *args:
     uv run pytest -m integration {{ args }}
 
+# Build the documentation and fail on any warning.
+docs:
+    uv run --group docs mkdocs build --strict --quiet
+
+# Serve the documentation with live reload.
+docs-serve:
+    uv run --group docs mkdocs serve
+
 # Start the local infrastructure and wait until it is healthy.
 infra-up:
     {{ compose }} up --detach --build --wait --wait-timeout 180

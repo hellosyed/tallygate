@@ -2,7 +2,7 @@
 
 A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platform team runs shared infrastructure: config in git, hard budgets per team, and nothing slow on the request path.
 
-> **Status: early development.** There is nothing to run yet. The design comes first, then the gateway, one milestone at a time.
+> **Status: early development.** The design, tooling and local infrastructure are in place. The gateway itself does not exist yet, so there is nothing to send a request to.
 
 ## What it will do
 
@@ -11,6 +11,26 @@ A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platfo
 - Enforce rate limits and USD budgets per key, project, team and organisation, before the money is spent.
 - Record the cost of every request, so platform and finance teams see the same numbers.
 - Keep serving traffic when the control plane or its database is down.
+
+## How it is designed
+
+- **The request path never touches a relational database.** Configuration is a signed snapshot held in memory, so the gateway keeps serving when its control plane is down.
+- **Budgets are reserved before the call, not checked after it**, so concurrent requests cannot overspend.
+- **Usage leaves as events** that can be replayed without double-counting.
+
+Read the [architecture](docs/architecture.md) and the [decisions](docs/adr/index.md) behind it.
+
+## Working on it
+
+You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), [pre-commit](https://pre-commit.com/) and Docker.
+
+```bash
+just setup
+just lint test
+just infra-up
+```
+
+[Development](docs/development.md) has the details, and [CONTRIBUTING](CONTRIBUTING.md) the conventions.
 
 ## Licence
 
