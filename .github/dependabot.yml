@@ -16,6 +16,14 @@ updates:
   - package-ecosystem: docker-compose
     directory: /deploy/compose
     schedule: {interval: monthly}
+    ignore:
+      # Redis 8.2 is supported to 2030. Newer 8.x versions are short-lived.
+      - dependency-name: redis
+        update-types: [version-update:semver-minor, version-update:semver-major]
   - package-ecosystem: docker
     directories: ["/deploy/compose/*"]
     schedule: {interval: monthly}
+    ignore:
+      # ClickHouse 26.8 is a long-term support release. Others are not.
+      - dependency-name: clickhouse/clickhouse-server
+        update-types: [version-update:semver-minor, version-update:semver-major]
