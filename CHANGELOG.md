@@ -10,3 +10,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Local infrastructure stack: Postgres, Redis, ClickHouse, OpenTelemetry collector, Jaeger, Prometheus and Grafana.
 - Continuous integration for linting, types, tests, dependency audits and secret scanning.
 - Documentation site with the target architecture and the first decision records.
+- Money type and per-attempt cost calculation, exact to the micro-dollar.

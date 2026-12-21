@@ -9,3 +9,4 @@ Each record covers one decision: the situation, what was chosen, and what it cos
 | [0003](0003-upstream-http-client.md) | `httpx2` for upstream calls, behind an interface |
 | [0004](0004-python-and-base-image.md) | Python 3.12 or later, shipped on Debian 13 distroless |
 | [0005](0005-documentation-generator.md) | Material for MkDocs for now, kept easy to replace |
+| [0006](0006-money-and-rounding.md) | Money is integer micro-dollars, rounded up once per attempt |
