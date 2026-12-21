@@ -77,6 +77,8 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseS
 
 [tool.mypy]
 strict = true
+# Without this, every Pydantic model counts as an explicit `Any`.
+plugins = ["pydantic.mypy"]
 python_version = "3.12"
 namespace_packages = true
 explicit_package_bases = true
@@ -104,6 +106,9 @@ files = ["packages/*/src", "packages/*/tests", "tests"]
 disallow_any_explicit = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+[tool.pydantic-mypy]
+init_typed = true
 
 [tool.pytest.ini_options]
 minversion = "9.0"
