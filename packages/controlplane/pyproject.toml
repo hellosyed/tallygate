@@ -1,0 +1,30 @@
+[project]
+name = "tallygate-controlplane"
+version = "0.1.0.dev0"
+description = "The admin API, snapshot builder and console backend."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "tallygate-config",
+    "tallygate-core",
+    "tallygate-events",
+    "tallygate-plugins-api",
+    "tallygate-store",
+    "tallygate-telemetry",
+]
+
+[tool.uv.sources]
+tallygate-config = { workspace = true }
+tallygate-core = { workspace = true }
+tallygate-events = { workspace = true }
+tallygate-plugins-api = { workspace = true }
+tallygate-store = { workspace = true }
+tallygate-telemetry = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "tallygate.controlplane"

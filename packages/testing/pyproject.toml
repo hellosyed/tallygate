@@ -1,0 +1,25 @@
+[project]
+name = "tallygate-testing"
+version = "0.1.0.dev0"
+description = "The fake provider, fixtures and test helpers. Never published as a Python package."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "tallygate-core",
+    "tallygate-providers",
+    "tallygate-store",
+]
+
+[tool.uv.sources]
+tallygate-core = { workspace = true }
+tallygate-providers = { workspace = true }
+tallygate-store = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "tallygate.testing"

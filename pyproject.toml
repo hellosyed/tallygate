@@ -1,0 +1,12 @@
+[project]
+name = "tallygate-workspace"
+version = "0.0.0"
+description = "Workspace root for TallyGate. Not a distributable package."
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
