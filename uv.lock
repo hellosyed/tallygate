@@ -1,0 +1,303 @@
+version = 1
+revision = 5
+requires-python = ">=3.12"
+resolution-markers = [
+    "python_full_version >= '3.15'",
+    "python_full_version < '3.15'",
+]
+
+[manifest]
+members = [
+    "tallygate-cache",
+    "tallygate-cli",
+    "tallygate-config",
+    "tallygate-controlplane",
+    "tallygate-core",
+    "tallygate-dataplane",
+    "tallygate-events",
+    "tallygate-guardrails",
+    "tallygate-ingestor",
+    "tallygate-limits",
+    "tallygate-plugins-api",
+    "tallygate-providers",
+    "tallygate-routing",
+    "tallygate-sdk",
+    "tallygate-store",
+    "tallygate-telemetry",
+    "tallygate-testing",
+    "tallygate-workspace",
+]
+
+[[package]]
+name = "tallygate-cache"
+version = "0.1.0.dev0"
+source = { editable = "packages/cache" }
+dependencies = [
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+    { name = "tallygate-plugins-api" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-plugins-api", editable = "packages/plugins-api" },
+]
+
+[[package]]
+name = "tallygate-cli"
+version = "0.1.0.dev0"
+source = { editable = "packages/cli" }
+dependencies = [
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+    { name = "tallygate-sdk" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-sdk", editable = "packages/sdk" },
+]
+
+[[package]]
+name = "tallygate-config"
+version = "0.1.0.dev0"
+source = { editable = "packages/config" }
+dependencies = [
+    { name = "tallygate-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tallygate-core", editable = "packages/core" }]
+
+[[package]]
+name = "tallygate-controlplane"
+version = "0.1.0.dev0"
+source = { editable = "packages/controlplane" }
+dependencies = [
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+    { name = "tallygate-events" },
+    { name = "tallygate-plugins-api" },
+    { name = "tallygate-store" },
+    { name = "tallygate-telemetry" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-events", editable = "packages/events" },
+    { name = "tallygate-plugins-api", editable = "packages/plugins-api" },
+    { name = "tallygate-store", editable = "packages/store" },
+    { name = "tallygate-telemetry", editable = "packages/telemetry" },
+]
+
+[[package]]
+name = "tallygate-core"
+version = "0.1.0.dev0"
+source = { editable = "packages/core" }
+
+[[package]]
+name = "tallygate-dataplane"
+version = "0.1.0.dev0"
+source = { editable = "packages/dataplane" }
+dependencies = [
+    { name = "tallygate-cache" },
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+    { name = "tallygate-events" },
+    { name = "tallygate-guardrails" },
+    { name = "tallygate-limits" },
+    { name = "tallygate-plugins-api" },
+    { name = "tallygate-providers" },
+    { name = "tallygate-routing" },
+    { name = "tallygate-telemetry" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-cache", editable = "packages/cache" },
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-events", editable = "packages/events" },
+    { name = "tallygate-guardrails", editable = "packages/guardrails" },
+    { name = "tallygate-limits", editable = "packages/limits" },
+    { name = "tallygate-plugins-api", editable = "packages/plugins-api" },
+    { name = "tallygate-providers", editable = "packages/providers" },
+    { name = "tallygate-routing", editable = "packages/routing" },
+    { name = "tallygate-telemetry", editable = "packages/telemetry" },
+]
+
+[[package]]
+name = "tallygate-events"
+version = "0.1.0.dev0"
+source = { editable = "packages/events" }
+dependencies = [
+    { name = "tallygate-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tallygate-core", editable = "packages/core" }]
+
+[[package]]
+name = "tallygate-guardrails"
+version = "0.1.0.dev0"
+source = { editable = "packages/guardrails" }
+dependencies = [
+    { name = "tallygate-core" },
+    { name = "tallygate-plugins-api" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-plugins-api", editable = "packages/plugins-api" },
+]
+
+[[package]]
+name = "tallygate-ingestor"
+version = "0.1.0.dev0"
+source = { editable = "packages/ingestor" }
+dependencies = [
+    { name = "tallygate-core" },
+    { name = "tallygate-events" },
+    { name = "tallygate-store" },
+    { name = "tallygate-telemetry" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-events", editable = "packages/events" },
+    { name = "tallygate-store", editable = "packages/store" },
+    { name = "tallygate-telemetry", editable = "packages/telemetry" },
+]
+
+[[package]]
+name = "tallygate-limits"
+version = "0.1.0.dev0"
+source = { editable = "packages/limits" }
+dependencies = [
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+    { name = "tallygate-telemetry" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-telemetry", editable = "packages/telemetry" },
+]
+
+[[package]]
+name = "tallygate-plugins-api"
+version = "0.1.0.dev0"
+source = { editable = "packages/plugins-api" }
+dependencies = [
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+]
+
+[[package]]
+name = "tallygate-providers"
+version = "0.1.0.dev0"
+source = { editable = "packages/providers" }
+dependencies = [
+    { name = "tallygate-core" },
+    { name = "tallygate-telemetry" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-telemetry", editable = "packages/telemetry" },
+]
+
+[[package]]
+name = "tallygate-routing"
+version = "0.1.0.dev0"
+source = { editable = "packages/routing" }
+dependencies = [
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+    { name = "tallygate-providers" },
+    { name = "tallygate-telemetry" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-providers", editable = "packages/providers" },
+    { name = "tallygate-telemetry", editable = "packages/telemetry" },
+]
+
+[[package]]
+name = "tallygate-sdk"
+version = "0.1.0.dev0"
+source = { editable = "packages/sdk" }
+dependencies = [
+    { name = "tallygate-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tallygate-core", editable = "packages/core" }]
+
+[[package]]
+name = "tallygate-store"
+version = "0.1.0.dev0"
+source = { editable = "packages/store" }
+dependencies = [
+    { name = "tallygate-config" },
+    { name = "tallygate-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-config", editable = "packages/config" },
+    { name = "tallygate-core", editable = "packages/core" },
+]
+
+[[package]]
+name = "tallygate-telemetry"
+version = "0.1.0.dev0"
+source = { editable = "packages/telemetry" }
+dependencies = [
+    { name = "tallygate-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tallygate-core", editable = "packages/core" }]
+
+[[package]]
+name = "tallygate-testing"
+version = "0.1.0.dev0"
+source = { editable = "packages/testing" }
+dependencies = [
+    { name = "tallygate-core" },
+    { name = "tallygate-providers" },
+    { name = "tallygate-store" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tallygate-core", editable = "packages/core" },
+    { name = "tallygate-providers", editable = "packages/providers" },
+    { name = "tallygate-store", editable = "packages/store" },
+]
+
+[[package]]
+name = "tallygate-workspace"
+version = "0.0.0"
+source = { virtual = "." }

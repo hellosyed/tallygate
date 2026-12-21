@@ -1,0 +1,24 @@
+[project]
+name = "tallygate-cli"
+version = "0.1.0.dev0"
+description = "The tallygate server command and the tallyctl admin command."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "tallygate-config",
+    "tallygate-core",
+    "tallygate-sdk",
+]
+
+[tool.uv.sources]
+tallygate-config = { workspace = true }
+tallygate-core = { workspace = true }
+tallygate-sdk = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "tallygate.cli"

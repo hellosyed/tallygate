@@ -1,0 +1,20 @@
+[project]
+name = "tallygate-events"
+version = "0.1.0.dev0"
+description = "Usage and audit event schemas, with Redis Streams producer and consumer helpers."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "tallygate-core",
+]
+
+[tool.uv.sources]
+tallygate-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "tallygate.events"
