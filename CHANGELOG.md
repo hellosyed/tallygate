@@ -14,3 +14,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - UUIDv7 ids that always increase, and a clock that tests can control.
 - Error classes, typed exceptions and OpenAI-shaped error replies.
 - Models for OpenAI chat completions, stream chunks, embeddings and model lists, which keep fields they do not know.
+- Schemas for every kind of config document, with an example organisation in `examples/config/`.

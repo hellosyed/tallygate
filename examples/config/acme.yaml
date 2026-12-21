@@ -1,0 +1,129 @@
+# One small organisation, using every kind of document.
+apiVersion: tallygate.dev/v1alpha1
+kind: Credential
+metadata:
+  name: openai-key
+spec:
+  valueFrom:
+    env: OPENAI_API_KEY
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Provider
+metadata:
+  name: openai
+spec:
+  type: openai
+  credential: openai-key
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Provider
+metadata:
+  name: local-vllm
+spec:
+  type: openai_compatible
+  baseUrl: http://vllm.internal:8000/v1
+---
+# The prices are placeholders. Check your provider's price list.
+apiVersion: tallygate.dev/v1alpha1
+kind: Deployment
+metadata:
+  name: openai-large
+spec:
+  provider: openai
+  upstreamModel: gpt-6.2-sol
+  capabilities: [chat, tools, vision, json_schema]
+  contextWindow: 272000
+  maxOutputTokens: 32000
+  pricing:
+    inputUsdPerMillion: 2
+    outputUsdPerMillion: 8
+    cachedInputUsdPerMillion: 0.2
+    cacheWriteUsdPerMillion: 2.5
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Deployment
+metadata:
+  name: vllm-small
+spec:
+  provider: local-vllm
+  upstreamModel: Qwen/Qwen3-8B
+  capabilities: [chat]
+  contextWindow: 32000
+  maxOutputTokens: 4000
+  pricing:
+    inputUsdPerMillion: 0
+    outputUsdPerMillion: 0
+  tags: [on-premises]
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Route
+metadata:
+  name: chat-default
+spec:
+  strategy: priority
+  targets:
+    - deployment: openai-large
+      priority: 1
+    - deployment: vllm-small
+      priority: 2
+  retry:
+    maxAttempts: 3
+    retryOn: [rate_limited, overloaded, timeout, server_error]
+    backoff: {initialMs: 200, maxMs: 2000, jitter: full}
+  timeouts: {connectMs: 2000, firstByteMs: 30000, idleMs: 60000, totalMs: 300000}
+  cache: {enabled: false}
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Team
+metadata:
+  name: search
+spec:
+  displayName: Search
+  labels: {cost-centre: "4711"}
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Project
+metadata:
+  name: autocomplete
+spec:
+  team: search
+  bodyLogging: {mode: redacted, sampleRate: 0.1, ttlDays: 7}
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Policy
+metadata:
+  name: block-card-numbers
+spec:
+  plugin: pii
+  config: {detect: [card_number], action: block}
+  bindings:
+    - scope: {org: true}
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: RateLimit
+metadata:
+  name: autocomplete-burst
+spec:
+  scope: {project: autocomplete}
+  requestsPerMinute: 600
+  maxConcurrent: 50
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Budget
+metadata:
+  name: search-team-monthly
+spec:
+  scope: {team: search}
+  period: month
+  limitUsd: 2500
+  action: block
+  alertAt: [50, 80, 100]
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: AlertSink
+metadata:
+  name: platform-slack
+spec:
+  type: slack
+  urlFrom:
+    file: /run/secrets/slack-webhook-url

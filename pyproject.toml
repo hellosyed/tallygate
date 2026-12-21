@@ -19,8 +19,10 @@ dev = [
     "pip-audit>=2.10.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "pyyaml>=6.0.5",
     "ruff>=0.17.8",
     "testcontainers>=4.15.0",
+    "types-pyyaml>=6.0.12.20261220",
 ]
 docs = [
     "mkdocs-material>=9.8.3",
@@ -69,11 +71,18 @@ required-imports = ["from __future__ import annotations"]
 
 [tool.ruff.lint.flake8-type-checking]
 # Pydantic needs these at runtime to build its validators.
-runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel",
+    "pydantic_settings.BaseSettings",
+    "tallygate.config.types.ConfigModel",
+    "tallygate.core.openai.base.WireModel",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["PLR2004", "S101"]
 "tests/**" = ["PLR2004", "S101"]
+# Pydantic copies mutable defaults, but ruff only knows direct subclasses of BaseModel.
+"packages/config/src/tallygate/config/documents.py" = ["RUF012"]
 
 [tool.mypy]
 strict = true
