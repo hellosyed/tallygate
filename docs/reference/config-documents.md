@@ -132,6 +132,7 @@ spec:
 | `spec.capabilities` | list of `chat`, `tools`, `vision`, `embeddings` or `json_schema` | required | What the model can do. Requests that need more are not sent to it. |
 | `spec.contextWindow` | integer, 1 or more |  | The most tokens a request and its answer can have together. |
 | `spec.maxOutputTokens` | integer, 1 or more |  | The most tokens an answer can have. Required for `chat`, because budgets reserve this much when a caller sets no limit. |
+| `spec.paramSupport` | map of `allow`, `drop` or `reject` |  | What to do with request parameters, by name, where this model differs from what the provider's adapter expects. `allow` sends a parameter, `drop` leaves it out and says so in the response, and `reject` refuses the request. `forced_tool_choice` and `prefill` stand for making the model call a tool, and for a last message from the assistant to continue. |
 | `spec.pricing` | object | required | What a deployment charges, in US dollars. Write 0 if something is free. |
 | `spec.pricing.inputUsdPerMillion` | [US dollars](#us-dollars) | required | Per million input tokens. |
 | `spec.pricing.outputUsdPerMillion` | [US dollars](#us-dollars) | required | Per million output tokens, including reasoning. Write 0 for embeddings. |

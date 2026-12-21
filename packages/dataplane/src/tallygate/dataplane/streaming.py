@@ -14,7 +14,7 @@ from tallygate.core.openai.base import to_json
 from tallygate.providers.sse import DONE, encode
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator, Mapping
     from contextlib import AbstractAsyncContextManager
 
     from starlette.types import Receive, Scope, Send
@@ -70,10 +70,15 @@ class ChatStream:
     def __init__(
         self,
         parts: AbstractAsyncContextManager[AsyncIterator[StreamPart]],
+        headers: Mapping[str, str] | None = None,
         *,
         farewell_seconds: float = 5.0,
     ) -> None:
         self._parts = parts
+        self._headers = [
+            *_HEADERS,
+            *((name.encode(), value.encode()) for name, value in (headers or {}).items()),
+        ]
         self._farewell_seconds = farewell_seconds
         self._started = False
 
@@ -115,7 +120,7 @@ class ChatStream:
 
     async def _start(self, send: Send) -> None:
         self._started = True
-        await send({"type": "http.response.start", "status": 200, "headers": _HEADERS})
+        await send({"type": "http.response.start", "status": 200, "headers": self._headers})
 
 
 async def _write(send: Send, data: bytes) -> None:

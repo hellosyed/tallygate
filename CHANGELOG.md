@@ -28,3 +28,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Adapter interface for providers, which other packages can implement and register through an entry point.
 - Provider types `vllm` and `ollama`. For these and for `openai_compatible`, answers with small mistakes in their format are repaired, and streams that end without `[DONE]` are accepted once they are finished.
 - Token usage is always requested from providers when streaming. Callers see it only if they ask for it.
+- `paramSupport` on deployments: parameters that a model does not take are dropped with a notice in the `x-tallygate-dropped-params` header, or rejected.

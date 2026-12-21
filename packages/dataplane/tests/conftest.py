@@ -32,6 +32,7 @@ NO_PAUSES: dict[str, JsonValue] = {"idleMs": 300}
 
 ROUTES: dict[str, tuple[str, dict[str, JsonValue]]] = {
     "chat": ("tokens=5", PATIENT),
+    "picky": ("tokens=5", PATIENT),
     "slow-headers": ("latency=30s", NO_WAITING_TO_START),
     "waits": ("latency=30s", PATIENT),
     "thinks": ("ttft=30s", PATIENT),
@@ -54,6 +55,19 @@ ROUTES: dict[str, tuple[str, dict[str, JsonValue]]] = {
 """Model aliases, the script that the fake provider follows for each, and its timeouts."""
 
 
+PARAM_SUPPORT: dict[str, dict[str, JsonValue]] = {
+    "picky": {
+        "temperature": "drop",
+        "seed": "drop",
+        "x_unknown": "drop",
+        "logprobs": "reject",
+        "forced_tool_choice": "reject",
+        "prefill": "reject",
+    }
+}
+"""What the deployments behind some of these aliases do not take."""
+
+
 def configuration(url: str) -> str:
     def document(kind: str, name: str, spec: JsonValue) -> str:
         metadata: JsonValue = {"name": name}
@@ -72,6 +86,7 @@ def configuration(url: str) -> str:
             "upstreamModel": f"fake/{script}",
             "capabilities": [capability],
             "maxOutputTokens": 1000,
+            "paramSupport": PARAM_SUPPORT.get(name, {}),
             "pricing": {"inputUsdPerMillion": 0, "outputUsdPerMillion": 0},
         }
         route: JsonValue = {"targets": [{"deployment": name}], "timeouts": timeouts}

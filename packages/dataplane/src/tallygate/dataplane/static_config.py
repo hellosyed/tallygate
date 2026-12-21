@@ -27,6 +27,7 @@ from tallygate.config.documents import (
 from tallygate.providers.adapter import Deployment as UpstreamDeployment
 from tallygate.providers.adapter import Endpoint
 from tallygate.providers.http import Timeouts
+from tallygate.providers.param_support import Handling, ParamSupport
 from tallygate.providers.registry import UnknownProviderError, adapter_type
 
 if TYPE_CHECKING:
@@ -52,6 +53,7 @@ class Target:
     endpoint: Endpoint
     deployment: UpstreamDeployment
     capabilities: frozenset[Capability]
+    param_support: ParamSupport
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +145,9 @@ def _target(route: Route, documents: Mapping[tuple[str, str], _Supported]) -> Ta
             max_output_tokens=deployment.spec.max_output_tokens,
         ),
         capabilities=frozenset(deployment.spec.capabilities),
+        param_support=adapter.param_support.override(
+            {name: Handling(how) for name, how in deployment.spec.param_support.items()}
+        ),
     )
 
 

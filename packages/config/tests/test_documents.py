@@ -170,6 +170,12 @@ REFUSED: dict[str, dict[str, JsonValue]] = {
     "chat without an output limit": without("Deployment", "maxOutputTokens"),
     "deployment that can do nothing": with_spec("Deployment", capabilities=[]),
     "unknown capability": with_spec("Deployment", capabilities=["telepathy"]),
+    "unknown way to handle a parameter": with_spec(
+        "Deployment", paramSupport={"temperature": "ignore"}
+    ),
+    "parameter that is always sent": with_spec("Deployment", paramSupport={"messages": "drop"}),
+    "parameter with a strange name": with_spec("Deployment", paramSupport={"a b": "drop"}),
+    "leaving out a message": with_spec("Deployment", paramSupport={"prefill": "drop"}),
     "route without targets": with_spec("Route", targets=[]),
     "route with a target twice": with_spec(
         "Route", targets=[{"deployment": "a"}, {"deployment": "a", "priority": 2}]

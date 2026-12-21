@@ -58,6 +58,19 @@
           "default": null,
           "description": "The most tokens an answer can have. Required for `chat`, because budgets reserve this much\nwhen a caller sets no limit."
         },
+        "paramSupport": {
+          "additionalProperties": {
+            "enum": [
+              "allow",
+              "drop",
+              "reject"
+            ],
+            "type": "string"
+          },
+          "default": {},
+          "description": "What to do with request parameters, by name, where this model differs from what the\nprovider's adapter expects. `allow` sends a parameter, `drop` leaves it out and says so in the\nresponse, and `reject` refuses the request. `forced_tool_choice` and `prefill` stand for\nmaking the model call a tool, and for a last message from the assistant to continue.",
+          "type": "object"
+        },
         "pricing": {
           "$ref": "#/$defs/PricingSpec"
         },
