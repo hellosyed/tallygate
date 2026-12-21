@@ -95,8 +95,7 @@ class Dataplane:
         if asked.stream:
             return ChatStream(openai_upstream.stream(client, target, asked, size=len(body)))
         async with until_disconnect(request.receive):
-            answer = await openai_upstream.chat(client, target, asked, size=len(body))
-            return _json(to_json(answer))
+            return _json(await openai_upstream.chat(client, target, asked, size=len(body)))
 
     async def _embeddings(self, request: Request) -> Response:
         body = await self._body(request)
