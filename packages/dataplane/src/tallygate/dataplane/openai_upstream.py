@@ -56,13 +56,15 @@ _MESSAGES = {
 
 async def chat(
     client: UpstreamClient, target: Target, request: ChatCompletionRequest, *, size: int
-) -> ChatCompletion:
-    """`size` is roughly how large the request is, in bytes."""
+) -> bytes:
+    """Returns the answer as JSON. `size` is roughly how large the request is, in bytes."""
     body = await offload(lambda: _encode(request, target), size=size)
     async with client.stream(_post(target, "/chat/completions", body), target.timeouts) as response:
         answer = await _json_body(response, target)
     try:
-        return await offload(lambda: ChatCompletion.model_validate_json(answer), size=len(answer))
+        return await offload(
+            lambda: to_json(ChatCompletion.model_validate_json(answer)), size=len(answer)
+        )
     except ValidationError as error:
         problem = _not_understood(error, target)
     raise problem

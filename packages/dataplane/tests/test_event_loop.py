@@ -92,7 +92,8 @@ CASES = {
         json.dumps({"model": "chat", "messages": [{"role": "user"}] * 200_000}).encode(),
         answering(completion("hi")),
     ),
-    "a large answer": (CHAT, conversation(1), answering(completion("x\n" * 8 * MIB))),
+    "a long answer": (CHAT, conversation(1), answering(completion("a line\n" * 600_000))),
+    "an answer with a large image": (CHAT, conversation(1), answering(completion("x" * 16 * MIB))),
     "many vectors": (
         EMBEDDINGS,
         b'{"model": "embed", "input": "a"}',
