@@ -5,7 +5,7 @@ The gateway takes requests in the OpenAI format and sends them to a provider. Th
 !!! warning "Not ready for real traffic"
     There is no authentication: anyone who can reach the port can spend your provider's money. That is why it listens on `127.0.0.1` by default. Limits, budgets, retries and fallbacks are not built yet either.
 
-Start the fake provider in one terminal:
+`just dev` does the first two steps at once. By hand, start the fake provider in one terminal:
 
 ```bash
 uv run tallygate fake-provider

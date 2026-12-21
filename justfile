@@ -37,6 +37,17 @@ test *args:
 test-integration *args:
     uv run pytest -m integration {{ args }}
 
+# Run the OpenAI SDK against real `tallygate` processes. Needs no Docker.
+e2e *args:
+    uv run pytest -m e2e {{ args }}
+
+# Run the gateway on port 8080 in front of a fake provider.
+dev:
+    uv run tallygate fake-provider & trap "kill $!" EXIT; \
+    TALLYGATE_DATAPLANE_CONFIG_FILE=examples/config/local.yaml \
+    TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS=true \
+    uv run tallygate dataplane
+
 # Build the documentation and fail on any warning.
 docs:
     uv run --group docs mkdocs build --strict --quiet
