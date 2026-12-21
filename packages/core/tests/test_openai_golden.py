@@ -63,8 +63,8 @@ def test_there_are_files_for_every_model() -> None:
     assert {file.model for file in FILES.values()} == set(MODELS)
 
 
-def test_nothing_claims_to_be_recorded() -> None:
-    """Change this when a file really is recorded from a live API."""
+def test_nothing_here_claims_to_be_recorded() -> None:
+    """These are all from the documentation. `exchanges` is for recorded files."""
     assert all(file.synthetic for file in FILES.values())
 
 

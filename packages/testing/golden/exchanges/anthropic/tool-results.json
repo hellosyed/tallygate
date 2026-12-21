@@ -1,0 +1,198 @@
+{
+  "synthetic": true,
+  "source": "written by hand from Anthropic's API documentation of 2026-12-21, version 2026-10-21",
+  "model": "Exchange",
+  "body": {
+    "asked": {
+      "model": "claude",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Bonn and in Rome? Use the tool for both at once."
+        },
+        {
+          "role": "assistant",
+          "content": "I'll check both cities.",
+          "tool_calls": [
+            {
+              "id": "toolu_1",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Bonn\"}"
+              }
+            },
+            {
+              "id": "toolu_2",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Rome\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "toolu_1",
+          "content": "12 degrees, rain"
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "toolu_2",
+          "content": "21 degrees, sunny"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "The weather in a city right now",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "max_completion_tokens": 600
+    },
+    "sent": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 600,
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Bonn and in Rome? Use the tool for both at once."
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "I'll check both cities."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_1",
+              "name": "get_weather",
+              "input": {
+                "city": "Bonn"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_2",
+              "name": "get_weather",
+              "input": {
+                "city": "Rome"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_1",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "12 degrees, rain"
+                }
+              ]
+            },
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_2",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "21 degrees, sunny"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_weather",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          },
+          "description": "The weather in a city right now"
+        }
+      ]
+    },
+    "received": {
+      "id": "msg_1",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-haiku-5-5",
+      "content": [
+        {
+          "type": "text",
+          "text": "Bonn has 12 degrees and rain. Rome has 21 degrees and sun."
+        }
+      ],
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 560,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 24,
+        "service_tier": "standard"
+      }
+    },
+    "answered": {
+      "id": "msg_1",
+      "object": "chat.completion",
+      "created": 1797811200,
+      "model": "claude-haiku-5-5",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "Bonn has 12 degrees and rain. Rome has 21 degrees and sun.",
+            "refusal": null
+          },
+          "logprobs": null,
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 560,
+        "completion_tokens": 24,
+        "total_tokens": 584,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      }
+    }
+  }
+}

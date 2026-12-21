@@ -1,0 +1,489 @@
+{
+  "synthetic": true,
+  "source": "written by hand from Anthropic's API documentation of 2026-12-21, version 2026-10-21",
+  "model": "Exchange",
+  "body": {
+    "asked": {
+      "model": "claude",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Bonn and in Rome? Use the tool for both at once."
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "The weather in a city right now",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "max_completion_tokens": 600,
+      "reasoning_effort": "high",
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    },
+    "sent": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 600,
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Bonn and in Rome? Use the tool for both at once."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_weather",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          },
+          "description": "The weather in a city right now"
+        }
+      ],
+      "output_config": {
+        "effort": "high"
+      },
+      "stream": true
+    },
+    "received": [
+      {
+        "type": "message_start",
+        "message": {
+          "id": "msg_1",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-haiku-5-5",
+          "content": [],
+          "stop_reason": null,
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 412,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 1,
+            "service_tier": "standard"
+          }
+        }
+      },
+      {
+        "type": "ping"
+      },
+      {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "thinking",
+          "thinking": "",
+          "signature": ""
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "signature_delta",
+          "signature": "signature_1"
+        }
+      },
+      {
+        "type": "content_block_stop",
+        "index": 0
+      },
+      {
+        "type": "content_block_start",
+        "index": 1,
+        "content_block": {
+          "type": "text",
+          "text": ""
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "text_delta",
+          "text": "I'll check"
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "text_delta",
+          "text": " both cities."
+        }
+      },
+      {
+        "type": "content_block_stop",
+        "index": 1
+      },
+      {
+        "type": "content_block_start",
+        "index": 2,
+        "content_block": {
+          "type": "tool_use",
+          "id": "toolu_1",
+          "name": "get_weather",
+          "input": {}
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 2,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ""
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 2,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"city\": \"Bo"
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 2,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "nn\"}"
+        }
+      },
+      {
+        "type": "content_block_stop",
+        "index": 2
+      },
+      {
+        "type": "content_block_start",
+        "index": 3,
+        "content_block": {
+          "type": "tool_use",
+          "id": "toolu_2",
+          "name": "get_weather",
+          "input": {}
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 3,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ""
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 3,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"city\""
+        }
+      },
+      {
+        "type": "content_block_delta",
+        "index": 3,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ": \"Rome\"}"
+        }
+      },
+      {
+        "type": "content_block_stop",
+        "index": 3
+      },
+      {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "tool_use",
+          "stop_sequence": null,
+          "stop_details": null
+        },
+        "usage": {
+          "input_tokens": 412,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 131,
+          "service_tier": "standard",
+          "output_tokens_details": {
+            "thinking_tokens": 35
+          }
+        }
+      },
+      {
+        "type": "message_stop"
+      }
+    ],
+    "answered": [
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "content": ""
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "I'll check"
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": " both cities."
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "id": "toolu_1",
+                  "type": "function",
+                  "function": {
+                    "name": "get_weather",
+                    "arguments": ""
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "function": {
+                    "arguments": "{\"city\": \"Bo"
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "function": {
+                    "arguments": "nn\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 1,
+                  "id": "toolu_2",
+                  "type": "function",
+                  "function": {
+                    "name": "get_weather",
+                    "arguments": ""
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 1,
+                  "function": {
+                    "arguments": "{\"city\""
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 1,
+                  "function": {
+                    "arguments": ": \"Rome\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "anthropic_content": [
+                {
+                  "type": "thinking",
+                  "thinking": "",
+                  "signature": "signature_1"
+                },
+                {
+                  "type": "text",
+                  "text": "I'll check both cities."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_1",
+                  "name": "get_weather",
+                  "input": {
+                    "city": "Bonn"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_2",
+                  "name": "get_weather",
+                  "input": {
+                    "city": "Rome"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ]
+      },
+      {
+        "id": "msg_1",
+        "object": "chat.completion.chunk",
+        "created": 1797811200,
+        "model": "claude-haiku-5-5",
+        "choices": [],
+        "usage": {
+          "prompt_tokens": 412,
+          "completion_tokens": 131,
+          "total_tokens": 543,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 35
+          }
+        }
+      }
+    ]
+  }
+}

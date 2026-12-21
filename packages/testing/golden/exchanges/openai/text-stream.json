@@ -1,0 +1,209 @@
+{
+  "synthetic": true,
+  "source": "written by hand from openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb",
+  "model": "Exchange",
+  "body": {
+    "asked": {
+      "model": "gpt",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the capital of France? One short sentence."
+        }
+      ],
+      "max_completion_tokens": 300,
+      "stream": true
+    },
+    "sent": {
+      "model": "gpt-6-luna",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the capital of France? One short sentence."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "max_completion_tokens": 300
+    },
+    "received": [
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "content": "",
+              "refusal": null
+            },
+            "logprobs": null,
+            "finish_reason": null
+          }
+        ],
+        "usage": null
+      },
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "The capital"
+            },
+            "logprobs": null,
+            "finish_reason": null
+          }
+        ],
+        "usage": null
+      },
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": " of France is Paris."
+            },
+            "logprobs": null,
+            "finish_reason": null
+          }
+        ],
+        "usage": null
+      },
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "logprobs": null,
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": null
+      },
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [],
+        "usage": {
+          "prompt_tokens": 18,
+          "completion_tokens": 9,
+          "total_tokens": 27,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        }
+      }
+    ],
+    "answered": [
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "content": "",
+              "refusal": null
+            },
+            "logprobs": null,
+            "finish_reason": null
+          }
+        ],
+        "usage": null
+      },
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "The capital"
+            },
+            "logprobs": null,
+            "finish_reason": null
+          }
+        ],
+        "usage": null
+      },
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": " of France is Paris."
+            },
+            "logprobs": null,
+            "finish_reason": null
+          }
+        ],
+        "usage": null
+      },
+      {
+        "id": "chatcmpl_1",
+        "object": "chat.completion.chunk",
+        "created": 1766275200,
+        "model": "gpt-6-luna",
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "logprobs": null,
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": null
+      }
+    ]
+  }
+}

@@ -115,11 +115,14 @@ class Streamed:
 
 
 async def streamed(
-    adapter: ProviderAdapter, request: ChatCompletionRequest, into: Streamed | None = None
+    adapter: ProviderAdapter,
+    request: ChatCompletionRequest,
+    into: Streamed | None = None,
+    deployment: Deployment = DEPLOYMENT,
 ) -> Streamed:
     """Read a whole stream. If it fails, what came before that is in `into`."""
     result = into or Streamed()
-    async with adapter.stream(request, DEPLOYMENT, size=0) as parts:
+    async with adapter.stream(request, deployment, size=0) as parts:
         async for part in parts:
             result.parts.append(part)
     return result
