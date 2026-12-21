@@ -1,0 +1,9 @@
+<clickhouse>
+    <!-- Sized for a laptop. Production sizing belongs to the operator. -->
+    <max_server_memory_usage>800000000</max_server_memory_usage>
+    <mark_cache_size>67108864</mark_cache_size>
+    <logger>
+        <level>warning</level>
+        <console>true</console>
+    </logger>
+</clickhouse>
