@@ -1,0 +1,34 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletionChunk",
+  "body": {
+    "id": "chatcmpl-3",
+    "object": "chat.completion.chunk",
+    "created": 1766300000,
+    "model": "gpt-6.2-sol",
+    "choices": [
+      {
+        "index": 0,
+        "delta": {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "index": 0,
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": ""
+              }
+            }
+          ]
+        },
+        "logprobs": null,
+        "finish_reason": null
+      }
+    ],
+    "usage": null
+  }
+}

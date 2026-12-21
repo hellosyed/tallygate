@@ -1,0 +1,23 @@
+{
+  "synthetic": true,
+  "source": "openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb, POST /chat/completions, example \"Streaming\"",
+  "model": "ChatCompletionChunk",
+  "body": {
+    "id": "chatcmpl-123",
+    "object": "chat.completion.chunk",
+    "created": 1694268190,
+    "model": "gpt-6.2-sol",
+    "system_fingerprint": "fp_44709d6fcb",
+    "choices": [
+      {
+        "index": 0,
+        "delta": {
+          "role": "assistant",
+          "content": ""
+        },
+        "logprobs": null,
+        "finish_reason": null
+      }
+    ]
+  }
+}

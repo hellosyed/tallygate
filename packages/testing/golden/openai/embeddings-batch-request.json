@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "source": "hand-written: `input_type` is not an OpenAI field",
+  "model": "EmbeddingRequest",
+  "body": {
+    "model": "embed",
+    "input": [
+      "one",
+      "two"
+    ],
+    "input_type": "query"
+  }
+}

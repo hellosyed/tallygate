@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "source": "openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb, POST /embeddings, example",
+  "model": "EmbeddingRequest",
+  "body": {
+    "input": "Hello world",
+    "model": "text-embedding-3-small",
+    "encoding_format": "float",
+    "dimensions": 3
+  }
+}
