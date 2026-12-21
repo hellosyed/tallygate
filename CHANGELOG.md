@@ -12,3 +12,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Documentation site with the target architecture and the first decision records.
 - Money type and per-attempt cost calculation, exact to the micro-dollar.
 - UUIDv7 ids that always increase, and a clock that tests can control.
+- Error classes, typed exceptions and OpenAI-shaped error replies.
