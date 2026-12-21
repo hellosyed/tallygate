@@ -32,6 +32,10 @@ class Script:
     gap: timedelta = timedelta(0)
     """In a stream, between two tokens."""
     tokens: int = 10
+    tools: int = 0
+    """Call this many of the tools in the request, unless it ends with the results of tools."""
+    thinking: int = 0
+    """Think for this many tokens first. Only in the Anthropic format."""
     fail: Failure | None = None
     """Answer with this HTTP status."""
     retry_after: timedelta | None = None
@@ -70,6 +74,8 @@ _READERS: dict[str, Callable[[str], object]] = {
     "ttft": _duration,
     "gap": _duration,
     "tokens": _count,
+    "tools": _count,
+    "thinking": _count,
     "fail": _failure,
     "retry_after": _duration,
     "stall_after": _count,

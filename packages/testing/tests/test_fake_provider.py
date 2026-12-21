@@ -42,7 +42,8 @@ def server() -> Iterator[tuple[Slot, str]]:
 def client(provider: FakeProvider, server: tuple[Slot, str]) -> Iterator[httpx2.Client]:
     slot, url = server
     slot.app = provider
-    with httpx2.Client(base_url=url, trust_env=False) as client:
+    version = {"anthropic-version": "2026-10-21"}
+    with httpx2.Client(base_url=url, trust_env=False, headers=version) as client:
         yield client
 
 
@@ -132,6 +133,27 @@ def test_a_malformed_request_is_refused(client: httpx2.Client) -> None:
         assert response.json()["error"]["type"] == "invalid_request_error"
 
 
+CITY: JsonValue = {"type": "object", "properties": {"city": {"type": "string"}}}
+
+
+def test_a_tool_call(client: httpx2.Client) -> None:
+    function: JsonValue = {"name": "weather", "parameters": CITY}
+    request = chat("tokens=0,tools=5", tools=[{"type": "function", "function": function}])
+    answer = client.post(OPENAI, json=request).json()["choices"][0]
+    call = {"name": "weather", "arguments": '{"city":"fake"}'}
+    expected = [{"id": "call_1_0", "type": "function", "function": call}]
+    assert (answer["finish_reason"], answer["message"]["content"]) == ("tool_calls", None)
+    assert answer["message"]["tool_calls"] == expected
+    found = events(client.post(OPENAI, json={**request, "stream": True}).text)
+    delta = json.loads(found[1][1])["choices"][0]["delta"]
+    assert delta == {"tool_calls": [{"index": 0, **expected[0]}]}
+
+    said = request["messages"]
+    assert isinstance(said, list)
+    said += [answer["message"], {"role": "tool", "tool_call_id": "call_1_0", "content": "sunny"}]
+    assert client.post(OPENAI, json=request).json()["choices"][0]["finish_reason"] == "stop"
+
+
 # Anthropic
 
 
@@ -149,8 +171,8 @@ def test_a_message_stream(client: httpx2.Client) -> None:
     names = [name for name, _ in found]
     assert names == [
         "message_start",
-        "content_block_start",
         "ping",
+        "content_block_start",
         *["content_block_delta"] * 4,
         "content_block_stop",
         "message_delta",
@@ -167,6 +189,92 @@ def test_a_message_needs_an_output_limit(client: httpx2.Client) -> None:
     response = client.post(ANTHROPIC, json=request)
     assert response.status_code == 400
     assert response.json()["type"] == "error"
+
+
+TOOL: JsonValue = {"name": "weather", "input_schema": CITY}
+USE: JsonValue = {
+    "type": "tool_use",
+    "id": "toolu_1_0",
+    "name": "weather",
+    "input": {"city": "fake"},
+}
+RESULT: JsonValue = {"type": "tool_result", "tool_use_id": "toolu_1_0", "content": "sunny"}
+
+
+def test_thinking_and_a_tool_call(client: httpx2.Client) -> None:
+    request = chat("tokens=2,tools=1,thinking=9", tools=[TOOL])
+    answer = client.post(ANTHROPIC, json=request).json()
+    assert [block["type"] for block in answer["content"]] == ["thinking", "text", "tool_use"]
+    assert answer["content"][2] == USE
+    assert answer["stop_reason"] == "tool_use"
+    assert answer["usage"]["output_tokens"] == 11
+    assert answer["usage"]["output_tokens_details"] == {"thinking_tokens": 9}
+
+    found = [
+        json.loads(data)
+        for _, data in events(client.post(ANTHROPIC, json={**request, "stream": True}).text)
+    ]
+    pieces = [item["delta"] for item in found if item["type"] == "content_block_delta"]
+    arguments = "".join(piece.get("partial_json", "") for piece in pieces)
+    assert json.loads(arguments) == {"city": "fake"}
+    assert {"type": "signature_delta", "signature": answer["content"][0]["signature"]} in pieces
+
+
+def test_thinking_belongs_to_one_conversation(client: httpx2.Client) -> None:
+    request = chat("thinking=9,tools=1", tools=[TOOL])
+    answer = client.post(ANTHROPIC, json=request).json()
+    said = request["messages"]
+    assert isinstance(said, list)
+    said += [
+        {"role": "assistant", "content": answer["content"]},
+        {"role": "user", "content": [RESULT]},
+    ]
+    assert client.post(ANTHROPIC, json=request).json()["stop_reason"] == "end_turn"
+    refused = client.post(ANTHROPIC, json={**request, "system": "Now in German."})
+    assert refused.status_code == 400
+    assert "bound to a different conversation" in refused.json()["error"]["message"]
+
+
+def user(content: JsonValue = "hi") -> JsonValue:
+    return {"role": "user", "content": content}
+
+
+def assistant(content: JsonValue = "hi") -> JsonValue:
+    return {"role": "assistant", "content": content}
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"temperature": 1}, "temperature"),
+        ({"top_p": 0.5}, "top_p"),
+        ({"top_k": 5}, "top_k"),
+        ({"seed": 5}, "seed: Extra inputs are not permitted"),
+        ({"tools": [TOOL], "tool_choice": {"type": "any"}}, "tool_choice"),
+        ({"tools": [TOOL], "tool_choice": {"type": "tool", "name": "weather"}}, "tool_choice"),
+        ({"thinking": {"type": "enabled", "budget_tokens": 5}}, "thinking.type.enabled"),
+        ({"messages": [user(), assistant()]}, "prefill"),
+        ({"messages": [assistant(), user()]}, "first message"),
+        ({"messages": [user(), {"role": "tool", "content": "x"}]}, "messages.1.role"),
+        ({"messages": [user(), {"role": "system", "content": "x"}, user()]}, "end the user's turn"),
+        ({"messages": [user([{"type": "text", "text": ""}])]}, "must be non-empty"),
+        ({"messages": [user(), assistant([USE]), user()]}, "do not match"),
+        ({"messages": [user([RESULT])]}, "do not match"),
+    ],
+)
+def test_what_current_models_refuse(
+    client: httpx2.Client, fields: dict[str, JsonValue], problem: str
+) -> None:
+    response = client.post(ANTHROPIC, json={**chat(), **fields})
+    assert response.status_code == 400
+    assert response.json()["error"]["type"] == "invalid_request_error"
+    assert problem in response.json()["error"]["message"]
+
+
+def test_a_message_needs_a_version(client: httpx2.Client) -> None:
+    del client.headers["anthropic-version"]
+    response = client.post(ANTHROPIC, json=chat())
+    assert "anthropic-version" in response.json()["error"]["message"]
 
 
 # Misbehaviour

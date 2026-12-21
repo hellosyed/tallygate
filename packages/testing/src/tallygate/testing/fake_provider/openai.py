@@ -7,7 +7,17 @@ import random
 import struct
 from typing import TYPE_CHECKING
 
-from tallygate.testing.fake_provider.wire import Answer, BadRequestError, Body, dumps, text
+from tallygate.testing.fake_provider.wire import (
+    Answer,
+    BadRequestError,
+    Body,
+    Call,
+    dumps,
+    example,
+    messages,
+    objects,
+    text,
+)
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -29,6 +39,8 @@ class ChatCompletions:
 
     @property
     def _finish_reason(self) -> str:
+        if self._answer.calls:
+            return "tool_calls"
         return "length" if self._answer.cut_short else "stop"
 
     @property
@@ -41,7 +53,13 @@ class ChatCompletions:
         }
 
     def whole(self) -> JsonValue:
-        message: JsonValue = {"role": "assistant", "content": self._answer.text, "refusal": None}
+        message: Body = {
+            "role": "assistant",
+            "content": self._answer.text or None,
+            "refusal": None,
+        }
+        if self._answer.calls:
+            message["tool_calls"] = [_call(call) for call in self._answer.calls]
         return {
             **self._common,
             "object": "chat.completion",
@@ -66,10 +84,33 @@ class ChatCompletions:
 
     def closing(self) -> bytes:
         usage = self._chunk([], self._usage) if self._send_usage else b""
-        return self._delta({}, self._finish_reason) + usage + b"data: [DONE]\n\n"
+        calls = b"".join(
+            self._delta({"tool_calls": [{"index": index, **_call(call)}]})
+            for index, call in enumerate(self._answer.calls)
+        )
+        return calls + self._delta({}, self._finish_reason) + usage + b"data: [DONE]\n\n"
 
     def failure(self) -> bytes:
         return b"data: " + dumps(error(500, "The fake provider was told to break.")) + b"\n\n"
+
+
+def _call(call: Call) -> Body:
+    function: JsonValue = {"name": call.name, "arguments": dumps(call.arguments).decode()}
+    return {"id": call.id, "type": "function", "function": function}
+
+
+def calls(request: Body, count: int) -> list[Call]:
+    """The first tools of the request, unless it already has their results."""
+    said = objects(messages(request))
+    if said and said[-1].get("role") == "tool":
+        return []
+    functions = [tool.get("function") for tool in objects(request.get("tools"))[:count]]
+    return [
+        Call(f"call_{len(said)}_{index}", text(function, "name"), arguments)
+        for index, function in enumerate(functions)
+        if isinstance(function, dict)
+        and isinstance(arguments := example(function.get("parameters")), dict)
+    ]
 
 
 def output_limit(request: Body) -> int | None:

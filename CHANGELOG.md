@@ -32,3 +32,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Provider type `anthropic`: chat with Claude models in the OpenAI format, including images, structured output and instructions in the middle of a conversation.
 - Tool calls with Claude models. The thinking that belongs to them is kept in an extra field of the message, `anthropic_content`, so that it goes back to Claude with the results.
 - Streaming with Claude models, with token usage that includes cached and thinking tokens.
+- The fake provider calls tools, thinks, and refuses in the Anthropic format what current Claude models refuse.
