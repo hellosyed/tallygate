@@ -38,6 +38,7 @@ _MEANS_NOTHING: Mapping[str, JsonValue] = {
     "logprobs": False,
     "store": False,
     "parallel_tool_calls": True,
+    "tool_choice": "auto",
     "frequency_penalty": 0,
     "presence_penalty": 0,
     "modalities": ["text"],
@@ -74,6 +75,7 @@ def apply_support(
         )
     dropped = []
     unwanted = set()
+    decided = set(_REQUIRED)
     if _is_forced(request):
         how = support.handling.get(FORCED_TOOL_CHOICE)
         if how is Handling.REJECT:
@@ -85,7 +87,9 @@ def apply_support(
         if how is Handling.DROP:
             unwanted.add("tool_choice")
             dropped.append(FORCED_TOOL_CHOICE)
-    for name in request.model_fields_set - _REQUIRED - unwanted:
+        if how is not None:
+            decided.add("tool_choice")
+    for name in request.model_fields_set - decided:
         how = support.of(name)
         if how is Handling.ALLOW:
             continue

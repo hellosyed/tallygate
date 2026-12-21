@@ -15,8 +15,10 @@ dependencies = [
 
 [project.entry-points."tallygate.providers"]
 fake = "tallygate.providers.openai_compatible:OpenAICompatibleAdapter"
+ollama = "tallygate.providers.openai_compatible:OllamaAdapter"
 openai = "tallygate.providers.openai:OpenAIAdapter"
 openai_compatible = "tallygate.providers.openai_compatible:OpenAICompatibleAdapter"
+vllm = "tallygate.providers.openai_compatible:VLLMAdapter"
 
 [tool.uv.sources]
 tallygate-core = { workspace = true }

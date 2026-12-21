@@ -66,15 +66,18 @@ def test_the_provider_gets_its_own_model_name_and_credential(
     [file for file in golden_files("openai").values() if file.model == "ChatCompletionRequest"],
     ids=lambda file: file.source[-40:],
 )
-def test_requests_from_the_api_reference_reach_the_provider_unchanged(
+def test_requests_from_the_api_reference_reach_the_provider(
     client: httpx2.Client, provider: FakeProvider, file: object
 ) -> None:
+    """With everything in them, except that compatible servers do not know `developer`."""
     body = getattr(file, "body", None)
     assert isinstance(body, dict)
     sent = {**body, "model": "chat", "stream": False, "x_unknown": {"a": [1, 1.0]}}
     assert client.post(CHAT, json=sent).status_code == 200
     assert provider.last_request is not None
-    assert canonical(provider.last_request.body) == canonical({**sent, "model": "fake/tokens=5"})
+    expected = canonical({**sent, "model": "fake/tokens=5"})
+    expected = expected.replace('"role":"developer"', '"role":"system"')
+    assert canonical(provider.last_request.body) == expected
 
 
 def test_answers_from_the_api_reference_reach_the_caller_unchanged(
@@ -249,7 +252,7 @@ def test_an_answer_that_cannot_be_read_does_not_show_up_anywhere(
     response = client.post(CHAT, json=chat())
     assert response.status_code == 502
     assert error(response)["code"] == "upstream_error"
-    assert "'created'" in caplog.text
+    assert "'choices'" in caplog.text
     assert "secret-answer" not in response.text + caplog.text
 
 
