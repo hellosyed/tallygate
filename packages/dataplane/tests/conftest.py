@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from starlette.types import ASGIApp, Receive, Scope, Send
 
+    from tallygate.dataplane.static_config import StaticConfig
+
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 PATIENT: dict[str, JsonValue] = {}
@@ -92,29 +94,33 @@ def upstream() -> Iterator[tuple[Slot, str]]:
         yield slot, url
 
 
-def _dataplane(upstream_url: str, max_request_bytes: int) -> ASGIApp:
+@pytest.fixture(scope="session")
+def config(upstream: tuple[Slot, str]) -> StaticConfig:
     with pytest.MonkeyPatch.context() as environment:
         environment.setenv("FAKE_KEY", "fake-secret")
-        config = read_config(configuration(upstream_url), SystemClock())
+        return read_config(configuration(upstream[1]), SystemClock())
+
+
+def _dataplane(config: StaticConfig, max_request_bytes: int) -> ASGIApp:
     return Dataplane(
         config, lambda: HttpcoreClient(allow_private=True), max_request_bytes=max_request_bytes
     ).app()
 
 
 @pytest.fixture(scope="session")
-def gateway(upstream: tuple[Slot, str]) -> Iterator[str]:
-    with running(_dataplane(upstream[1], MAX_REQUEST_BYTES)) as url:
+def gateway(config: StaticConfig) -> Iterator[str]:
+    with running(_dataplane(config, MAX_REQUEST_BYTES)) as url:
         yield url
 
 
 @pytest.fixture(scope="module")
-def watched_gateway(upstream: tuple[Slot, str]) -> Iterator[tuple[Slot, str]]:
+def watched_gateway(config: StaticConfig) -> Iterator[tuple[Slot, str]]:
     """A gateway whose event loop logs every callback that takes longer than 50 ms.
 
     Another app can take its place in the slot, to check that this works.
     """
     slot = Slot()
-    slot.app = _dataplane(upstream[1], 32 * 1024 * 1024)
+    slot.app = _dataplane(config, 32 * 1024 * 1024)
 
     async def watched(scope: Scope, receive: Receive, send: Send) -> None:
         loop = asyncio.get_running_loop()

@@ -35,8 +35,12 @@ curl http://127.0.0.1:8080/v1/chat/completions -d '{
 | `POST /v1/chat/completions` | Fields the gateway does not know are passed on |
 | `POST /v1/embeddings` | |
 | `GET /v1/models` | The names of the routes, which are the model names to use in requests |
+| `GET /healthz` | The process is alive |
+| `GET /readyz` | The process has a configuration and can take requests |
 
 Errors have OpenAI's shape, so the SDKs raise their usual exceptions. When a request is wrong, `param` says where, such as `messages[0].content`. An error never repeats what the request said.
+
+Every response has an `x-tallygate-request-id` header. The same id is in `x-request-id`, where the OpenAI SDKs look for it.
 
 ## Streaming
 
