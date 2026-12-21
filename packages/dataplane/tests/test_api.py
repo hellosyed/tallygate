@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tallygate.core.openai.chat import ChatCompletion
+from tallygate.core.openai.chat import MAX_MESSAGES, ChatCompletion
 from tallygate.core.openai.embeddings import EmbeddingResponse
 from tallygate.core.openai.models import ModelList
 from tallygate.testing.golden import canonical, golden_files
@@ -128,7 +128,7 @@ def test_a_bad_request_names_the_field(client: httpx2.Client, provider: FakeProv
     assert provider.stats.requests == 0
 
 
-@pytest.mark.parametrize(("messages", "param"), [(10_001, "messages"), (50_000, None)])
+@pytest.mark.parametrize(("messages", "param"), [(MAX_MESSAGES + 1, "messages"), (50_000, None)])
 def test_too_many_messages(
     client: httpx2.Client, provider: FakeProvider, messages: int, param: str | None
 ) -> None:
@@ -137,7 +137,7 @@ def test_too_many_messages(
     assert response.status_code == 400
     detail = error(response)
     assert (detail["type"], detail["param"]) == ("invalid_request_error", param)
-    assert "10000" in str(detail["message"])
+    assert str(MAX_MESSAGES) in str(detail["message"])
     assert provider.stats.requests == 0
 
 

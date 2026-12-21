@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-INLINE_BYTES = 256 * 1024
-"""Reading or writing this much JSON takes at most about 16 ms on an M2 Pro, and usually far
-less. Nothing may hold the event loop for 50 ms."""
+INLINE_BYTES = 64 * 1024
+"""Reading or writing this much JSON takes a few milliseconds at most, even if it has as many
+parts as it can. A request is read and then written without a pause, so both times count."""
 
 
 async def offload[Result](work: Callable[[], Result], *, size: int) -> Result:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import re
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
@@ -98,6 +99,11 @@ class Dataplane:
 
     @asynccontextmanager
     async def _lifespan(self, _: Starlette) -> AsyncIterator[None]:
+        # Python's garbage collector stops everything while it looks at all objects. Most of them
+        # are modules and models from the start of the process, which never go away. From now on
+        # it leaves those out.
+        gc.collect()
+        gc.freeze()
         yield
         for client in self._clients.values():
             await client.aclose()
