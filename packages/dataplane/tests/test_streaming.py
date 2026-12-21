@@ -13,6 +13,7 @@ import pytest
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.core.openai.chat import ChatCompletionChunk
 from tallygate.dataplane.streaming import ChatStream
+from tallygate.providers.adapter import StreamPart
 from tallygate.providers.sse import SSEDecoder
 from tallygate.testing.golden import golden_files
 from tallygate.testing.server import Slot, eventually
@@ -116,7 +117,8 @@ def test_chunks_from_the_api_reference_reach_the_caller_unchanged(
     assert files
     bodies = [file.body for file in files]
     upstream[0].app = provider_that_streams(*bodies)
-    received = events(client.post(CHAT, json=chat()).content)
+    asked = chat(stream_options={"include_usage": True})
+    received = events(client.post(CHAT, json=asked).content)
     assert [json.loads(data) for data in received[:-1]] == bodies
 
 
@@ -279,9 +281,9 @@ async def test_a_client_that_stops_reading_is_not_waited_for_forever() -> None:
     sent: list[Message] = []
 
     @asynccontextmanager
-    async def chunks() -> AsyncGenerator[AsyncIterator[ChatCompletionChunk]]:
-        async def one_then_failure() -> AsyncGenerator[ChatCompletionChunk]:
-            yield ChatCompletionChunk.model_validate(chunk(HELLO))
+    async def parts() -> AsyncGenerator[AsyncIterator[StreamPart]]:
+        async def one_then_failure() -> AsyncGenerator[StreamPart]:
+            yield StreamPart(data=b"data: {}\n\n", has_content=True)
             raise UpstreamError(ErrorClass.TIMEOUT, "no")
 
         yield one_then_failure()
@@ -296,5 +298,5 @@ async def test_a_client_that_stops_reading_is_not_waited_for_forever() -> None:
             await asyncio.Event().wait()
 
     async with asyncio.timeout(5):
-        await ChatStream(chunks(), farewell_seconds=0.01)({"type": "http"}, receive, send)
+        await ChatStream(parts(), farewell_seconds=0.01)({"type": "http"}, receive, send)
     assert len(sent) == 3

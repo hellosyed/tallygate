@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 
@@ -24,7 +24,10 @@ from tallygate.config.documents import (
     Route,
     parse_document,
 )
+from tallygate.providers.adapter import Deployment as UpstreamDeployment
+from tallygate.providers.adapter import Endpoint
 from tallygate.providers.http import Timeouts
+from tallygate.providers.registry import UnknownProviderError, adapter_type
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Mapping
@@ -32,11 +35,9 @@ if TYPE_CHECKING:
 
     from tallygate.config.types import SecretSource
     from tallygate.core.clock import Clock
+    from tallygate.providers.adapter import ProviderAdapter
 
 type _Supported = Credential | Provider | Deployment | Route
-
-_OPENAI_URL = "https://api.openai.com/v1"
-_OPENAI_FORMAT = {"openai", "openai_compatible", "fake"}
 
 
 class ConfigError(Exception):
@@ -44,22 +45,13 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class Upstream:
-    """One provider account."""
-
-    name: str
-    base_url: str
-    headers: Mapping[str, str] = field(repr=False)
-
-
-@dataclass(frozen=True, slots=True)
 class Target:
     """Where requests for one model alias go."""
 
-    upstream: Upstream
-    model: str
+    adapter: type[ProviderAdapter]
+    endpoint: Endpoint
+    deployment: UpstreamDeployment
     capabilities: frozenset[Capability]
-    timeouts: Timeouts
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,38 +127,52 @@ def _target(route: Route, documents: Mapping[tuple[str, str], _Supported]) -> Ta
             break
     else:
         raise ConfigError(f"{where}: every deployment is disabled")
+    adapter, endpoint = _provider(deployment, documents)
     timeouts = route.spec.timeouts
     return Target(
-        upstream=_upstream(deployment, documents),
-        model=deployment.spec.upstream_model,
-        capabilities=frozenset(deployment.spec.capabilities),
-        timeouts=Timeouts(
-            connect=timeouts.connect_ms / 1000,
-            first_byte=timeouts.first_byte_ms / 1000,
-            idle=timeouts.idle_ms / 1000,
-            total=timeouts.total_ms / 1000,
+        adapter=adapter,
+        endpoint=endpoint,
+        deployment=UpstreamDeployment(
+            model=deployment.spec.upstream_model,
+            timeouts=Timeouts(
+                connect=timeouts.connect_ms / 1000,
+                first_byte=timeouts.first_byte_ms / 1000,
+                idle=timeouts.idle_ms / 1000,
+                total=timeouts.total_ms / 1000,
+            ),
+            max_output_tokens=deployment.spec.max_output_tokens,
         ),
+        capabilities=frozenset(deployment.spec.capabilities),
     )
 
 
-def _upstream(deployment: Deployment, documents: Mapping[tuple[str, str], _Supported]) -> Upstream:
+def _provider(
+    deployment: Deployment, documents: Mapping[tuple[str, str], _Supported]
+) -> tuple[type[ProviderAdapter], Endpoint]:
     provider = _find(
         documents, Provider, deployment.spec.provider, f"Deployment {deployment.metadata.name}"
     )
     where = f"Provider {provider.metadata.name}"
-    if provider.spec.type not in _OPENAI_FORMAT:
-        raise ConfigError(f"{where}: type {provider.spec.type} is not supported yet")
-    base_url = provider.spec.base_url or (_OPENAI_URL if provider.spec.type == "openai" else None)
+    try:
+        adapter = adapter_type(provider.spec.type)
+    except UnknownProviderError as error:
+        raise ConfigError(f"{where}: {error}") from error
+    base_url = provider.spec.base_url or adapter.default_base_url
     if base_url is None:
         raise ConfigError(f"{where}: needs a baseUrl")
-    headers = dict(provider.spec.settings.extra_headers)
-    if provider.spec.settings.organization is not None:
-        headers["OpenAI-Organization"] = provider.spec.settings.organization
+    secret = None
     if provider.spec.credential is not None:
         credential = _find(documents, Credential, provider.spec.credential, where)
         secret = _secret(credential.spec.value_from, f"Credential {credential.metadata.name}")
-        headers["Authorization"] = f"Bearer {secret}"
-    return Upstream(provider.metadata.name, base_url.rstrip("/"), headers)
+    settings = provider.spec.settings
+    return adapter, Endpoint(
+        name=provider.metadata.name,
+        base_url=base_url.rstrip("/"),
+        credential=secret,
+        organization=settings.organization,
+        api_version=settings.api_version,
+        headers=settings.extra_headers,
+    )
 
 
 def _secret(source: SecretSource, where: str) -> str:

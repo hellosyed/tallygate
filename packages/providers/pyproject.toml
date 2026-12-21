@@ -13,6 +13,11 @@ dependencies = [
     "tallygate-telemetry",
 ]
 
+[project.entry-points."tallygate.providers"]
+fake = "tallygate.providers.openai_compatible:OpenAICompatibleAdapter"
+openai = "tallygate.providers.openai:OpenAIAdapter"
+openai_compatible = "tallygate.providers.openai_compatible:OpenAICompatibleAdapter"
+
 [tool.uv.sources]
 tallygate-core = { workspace = true }
 tallygate-telemetry = { workspace = true }

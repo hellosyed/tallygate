@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from starlette.types import Receive, Scope, Send
 
-    from tallygate.core.openai.chat import ChatCompletionChunk
+    from tallygate.providers.adapter import StreamPart
 
 logger = logging.getLogger(__name__)
 
@@ -63,24 +63,24 @@ async def until_disconnect(receive: Receive) -> AsyncGenerator[None]:
 class ChatStream:
     """An ASGI response with the chunks of a chat completion.
 
-    The status goes out with the first chunk that has any content. Until then a failure can
+    The status goes out with the first part that has any content. Until then a failure can
     still become a proper error response, which clients know how to retry.
     """
 
     def __init__(
         self,
-        chunks: AbstractAsyncContextManager[AsyncIterator[ChatCompletionChunk]],
+        parts: AbstractAsyncContextManager[AsyncIterator[StreamPart]],
         *,
         farewell_seconds: float = 5.0,
     ) -> None:
-        self._chunks = chunks
+        self._parts = parts
         self._farewell_seconds = farewell_seconds
         self._started = False
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
-            async with until_disconnect(receive), self._chunks as chunks:
-                await self._send_all(chunks, send)
+            async with until_disconnect(receive), self._parts as parts:
+                await self._send_all(parts, send)
         except ClientDisconnect:
             return
         except GatewayError as error:
@@ -97,15 +97,15 @@ class ChatStream:
                 return
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
-    async def _send_all(self, chunks: AsyncIterator[ChatCompletionChunk], send: Send) -> None:
+    async def _send_all(self, parts: AsyncIterator[StreamPart], send: Send) -> None:
         held: list[bytes] = []
-        async for chunk in chunks:
-            event = encode(to_json(chunk))
+        async for part in parts:
             if self._started:
-                await _write(send, event)
+                if part.data:
+                    await _write(send, part.data)
                 continue
-            held.append(event)
-            if _has_content(chunk) or len(held) == _MAX_HELD:
+            held.append(part.data)
+            if part.has_content or len(held) == _MAX_HELD:
                 await self._start(send)
                 await _write(send, b"".join(held))
                 held.clear()
@@ -120,11 +120,3 @@ class ChatStream:
 
 async def _write(send: Send, data: bytes) -> None:
     await send({"type": "http.response.body", "body": data, "more_body": True})
-
-
-def _has_content(chunk: ChatCompletionChunk) -> bool:
-    """Providers often send the role at once, long before they know whether they can answer."""
-    return any(
-        choice.finish_reason or any(value for name, value in choice.delta if name != "role")
-        for choice in chunk.choices
-    )
