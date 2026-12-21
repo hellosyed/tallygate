@@ -15,6 +15,7 @@ from pydantic_core import to_json
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.core.openai.embeddings import EmbeddingRequest
 from tallygate.providers.openai import OpenAIAdapter, OpenAIStreamReader
+from tallygate.providers.openai_compatible import CompatibleStreamReader
 from tallygate.providers.registry import adapter_type
 from tallygate.providers.sse import DONE, ServerSentEvent, encode
 from tallygate.testing.golden import canonical, golden_files
@@ -29,6 +30,8 @@ from tallygate.testing.upstream import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pydantic import JsonValue
 
 pytestmark = pytest.mark.anyio
@@ -198,13 +201,27 @@ some_chunks = st.builds(
 )
 
 
+def openai_reader(show_usage: bool) -> OpenAIStreamReader:
+    return OpenAIStreamReader(show_usage=show_usage)
+
+
+def compatible_reader(show_usage: bool) -> OpenAIStreamReader:
+    def repair(chunk: dict[str, JsonValue]) -> None:
+        raise AssertionError(f"nothing is wrong with {chunk}")
+
+    return CompatibleStreamReader(repair, show_usage=show_usage)
+
+
+@pytest.mark.parametrize("new_reader", [openai_reader, compatible_reader])
 @given(chunks=st.lists(some_chunks, max_size=6), show_usage=st.booleans())
-def test_not_reading_a_chunk_changes_nothing(chunks: list[JsonValue], show_usage: bool) -> None:
-    short = OpenAIStreamReader(show_usage=show_usage)
+def test_not_reading_a_chunk_changes_nothing(
+    new_reader: Callable[[bool], OpenAIStreamReader], chunks: list[JsonValue], show_usage: bool
+) -> None:
+    short = new_reader(show_usage)
     for item in chunks:
         event = ServerSentEvent(to_json(item))
         # A new reader has seen nothing yet, so it reads every chunk.
-        full = OpenAIStreamReader(show_usage=show_usage).read(event)
+        full = new_reader(show_usage).read(event)
         part = short.read(event)
         assert part is not None
         assert full is not None
