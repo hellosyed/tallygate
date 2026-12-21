@@ -34,6 +34,17 @@ Each number is the median of five rounds, with the lowest and highest round in b
 
 `aiohttp` uses about a third less processor time for a whole answer, but saves only 0.2 ms at the median. That is not worth moving the address check, which is security code, to another library.
 
+**Streams cost much more than whole answers.** One process was also given more and more streams of 50 chunks, once at each rate for four seconds, through `httpcore2`:
+
+| Streams per second | Chunks per second | First word added, median | Processor time per stream | Of one core |
+| --- | --- | --- | --- | --- |
+| 60 | 3,000 | 0.6 ms | 6.4 ms | 39% |
+| 120 | 6,000 | 0.4 ms | 4.2 ms | 51% |
+| 160 | 8,000 | 0.6 ms | 3.9 ms | 63% |
+| 200 | 10,000 | 0.7 ms | 3.5 ms | 70% |
+
+Nothing slowed down yet at 10,000 chunks per second, but a process can use only one core, so it cannot do much more than about 14,000. That is an estimate from the processor time, not a measurement. With answers of 300 chunks it means about 45 streams per second for each process, so **300 streamed requests per second would need several processes**. The time added to each chunk was not measured, because the provider's own timers vary more than that.
+
 How it was measured:
 
 - `just load` on 2026-12-21: a fake provider that answers after 300 ms, five seconds per run, clients taking turns.
