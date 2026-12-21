@@ -84,6 +84,30 @@ class ModelNotFoundError(GatewayError):
         super().__init__(message, param="model")
 
 
+class UnknownUrlError(GatewayError):
+    """There is nothing at this address."""
+
+    status = 404
+    error_type = "invalid_request_error"
+    code = "unknown_url"
+
+
+class MethodNotAllowedError(GatewayError):
+    """The address exists, but not for this HTTP method."""
+
+    status = 405
+    error_type = "invalid_request_error"
+    code = "method_not_allowed"
+
+
+class RequestTooLargeError(GatewayError):
+    """The request body is above the gateway's limit."""
+
+    status = 413
+    error_type = "invalid_request_error"
+    code = "request_too_large"
+
+
 class RateLimitedError(GatewayError):
     """A gateway rate limit is used up."""
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Discriminator, FailFast, Field, JsonValue
 
 
 class WireModel(BaseModel):
@@ -26,6 +28,8 @@ class WireModel(BaseModel):
         # NaN is not JSON, but some clients send it. In an unknown field it goes on as it came,
         # for the provider to refuse. The default would quietly turn it into null.
         ser_json_inf_nan="constants",
+        # Requests hold prompts, which must not end up in a log with an error.
+        hide_input_in_errors=True,
     )
 
     __pydantic_extra__: dict[str, JsonValue] = Field(init=False)
@@ -38,6 +42,14 @@ def to_json(model: WireModel) -> bytes:
 
 type Number = int | float
 """A JSON number that is written back the way it came: `1` stays `1`, not `1.0`."""
+
+
+type LongList[Item] = Annotated[list[Item], FailFast()]
+"""A list that callers can make as long as they like.
+
+It stops at the first bad item. A few megabytes of bad items would otherwise produce a
+million errors and use hundreds of megabytes of memory.
+"""
 
 
 def kind_or_other(*known: str) -> Discriminator:

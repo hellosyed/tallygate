@@ -75,6 +75,8 @@ def _upstream_url(value: str) -> str:
     url = urlsplit(value)
     if url.scheme not in ("http", "https") or not url.hostname:
         raise ValueError("expected an http or https URL with a host")
+    if not value.isascii():
+        raise ValueError("a URL can only have ASCII characters; write the host name in Punycode")
     if url.username is not None or url.password is not None:
         raise ValueError("a URL cannot hold a user name or password; use a Credential")
     if url.query or url.fragment:

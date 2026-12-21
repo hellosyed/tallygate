@@ -6,6 +6,12 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
+    "anyio>=4.16.0",
+    "httptools>=0.9.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyyaml>=6.0.5",
+    "starlette>=1.11.2",
     "tallygate-cache",
     "tallygate-config",
     "tallygate-core",
@@ -16,7 +22,12 @@ dependencies = [
     "tallygate-providers",
     "tallygate-routing",
     "tallygate-telemetry",
+    "uvicorn>=0.58.0",
+    "uvloop>=0.24.0; platform_system != 'Windows'",
 ]
+
+[project.entry-points."tallygate.commands"]
+dataplane = "tallygate.dataplane.command:dataplane"
 
 [tool.uv.sources]
 tallygate-cache = { workspace = true }

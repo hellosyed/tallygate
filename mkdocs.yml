@@ -41,9 +41,11 @@ nav:
   - Home: index.md
   - Architecture: architecture.md
   - Guides:
+      - Run the gateway: guides/gateway.md
       - Fake provider: guides/fake-provider.md
   - Reference:
       - Config documents: reference/config-documents.md
+      - Settings: reference/settings.md
   - Development: development.md
   - Decisions:
       - adr/index.md
