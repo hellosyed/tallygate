@@ -50,3 +50,4 @@ nav:
       - adr/0005-documentation-generator.md
       - adr/0006-money-and-rounding.md
       - adr/0007-wire-models.md
+      - adr/0008-config-documents.md

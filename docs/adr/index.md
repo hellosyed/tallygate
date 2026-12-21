@@ -11,3 +11,4 @@ Each record covers one decision: the situation, what was chosen, and what it cos
 | [0005](0005-documentation-generator.md) | Material for MkDocs for now, kept easy to replace |
 | [0006](0006-money-and-rounding.md) | Money is integer micro-dollars, rounded up once per attempt |
 | [0007](0007-wire-models.md) | Wire models keep what they do not understand |
+| [0008](0008-config-documents.md) | Config documents are strict, and refer to things by name |

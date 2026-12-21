@@ -93,6 +93,8 @@ class TestMoney:
         with pytest.raises(TypeError):
             Money(1) + 1.5  # type: ignore[operator]
         with pytest.raises(TypeError):
+            Money(1) - 1.5  # type: ignore[operator]
+        with pytest.raises(TypeError):
             Money(1) * 1.5  # type: ignore[operator]
         with pytest.raises(TypeError):
             Money(True)
