@@ -30,3 +30,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Token usage is always requested from providers when streaming. Callers see it only if they ask for it.
 - `paramSupport` on deployments: parameters that a model does not take are dropped with a notice in the `x-tallygate-dropped-params` header, or rejected.
 - Provider type `anthropic`: chat with Claude models in the OpenAI format, including images, structured output and instructions in the middle of a conversation.
+- Tool calls with Claude models. The thinking that belongs to them is kept in an extra field of the message, `anthropic_content`, so that it goes back to Claude with the results.
