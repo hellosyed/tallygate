@@ -27,6 +27,7 @@ from tallygate.core.openai.models import Model, ModelList
 from tallygate.dataplane import openai_upstream
 from tallygate.dataplane.offload import offload
 from tallygate.dataplane.parsing import parse_request
+from tallygate.dataplane.streaming import ChatStream, until_disconnect
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -80,26 +81,24 @@ class Dataplane:
         for client in self._clients.values():
             await client.aclose()
 
-    async def _chat(self, request: Request) -> Response:
+    async def _chat(self, request: Request) -> ASGIApp:
         body = await self._body(request)
         asked = await offload(lambda: parse_request(ChatCompletionRequest, body), size=len(body))
         target = self._target(asked.model, "chat")
+        client = self._clients[target.upstream.name]
         if asked.stream:
-            raise InvalidRequestError("Streaming is not supported yet.", param="stream")
-        answer = await openai_upstream.chat(
-            self._clients[target.upstream.name], target, asked, size=len(body)
-        )
-        return _json(to_json(answer))
+            return ChatStream(openai_upstream.stream(client, target, asked, size=len(body)))
+        async with until_disconnect(request.receive):
+            answer = await openai_upstream.chat(client, target, asked, size=len(body))
+            return _json(to_json(answer))
 
     async def _embeddings(self, request: Request) -> Response:
         body = await self._body(request)
         asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
         target = self._target(asked.model, "embeddings")
-        return _json(
-            await openai_upstream.embed(
-                self._clients[target.upstream.name], target, asked, size=len(body)
-            )
-        )
+        client = self._clients[target.upstream.name]
+        async with until_disconnect(request.receive):
+            return _json(await openai_upstream.embed(client, target, asked, size=len(body)))
 
     async def _models(self, _: Request) -> Response:
         created = int(self._config.loaded_at.timestamp())
@@ -145,7 +144,7 @@ async def _on_error(_: Request, error: Exception) -> Response:
 
 
 async def _on_disconnect(_: Request, __: Exception) -> Response:
-    """The client left while it was sending its request. Nobody will read this."""
+    """The client left before it had an answer. Nobody will read this one."""
     return Response(status_code=400)
 
 

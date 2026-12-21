@@ -19,4 +19,5 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Fake provider in the OpenAI and Anthropic formats, with scripted latency, failures and broken streams: `tallygate fake-provider`.
 - Reader and writer for server-sent events.
 - HTTP client for providers, which checks every address at the moment it connects and enforces four timeouts.
+- Streaming that cancels the provider's work when the client leaves, notices a stalled provider, and reports a failure before the first content as an ordinary error.
 - Data plane that serves chat completions, embeddings and the model list from a YAML file: `tallygate dataplane`.

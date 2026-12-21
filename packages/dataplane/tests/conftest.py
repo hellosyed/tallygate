@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING
 
@@ -19,16 +20,30 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from pydantic import JsonValue
+    from starlette.types import ASGIApp, Receive, Scope, Send
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 PATIENT: dict[str, JsonValue] = {}
-IMPATIENT: dict[str, JsonValue] = {"firstByteMs": 150, "idleMs": 150}
+NO_WAITING_TO_START: dict[str, JsonValue] = {"firstByteMs": 150}
+NO_PAUSES: dict[str, JsonValue] = {"idleMs": 300}
 
 ROUTES: dict[str, tuple[str, dict[str, JsonValue]]] = {
     "chat": ("tokens=5", PATIENT),
-    "slow-headers": ("latency=30s", IMPATIENT),
+    "slow-headers": ("latency=30s", NO_WAITING_TO_START),
     "waits": ("latency=30s", PATIENT),
+    "thinks": ("ttft=30s", PATIENT),
+    "thinks-too-long": ("ttft=30s", NO_PAUSES),
+    "trickles": ("tokens=5000,gap=10ms", PATIENT),
+    "never-ends": (
+        "tokens=5000,gap=10ms",
+        {"connectMs": 500, "firstByteMs": 500, "idleMs": 500, "totalMs": 600},
+    ),
+    **{
+        f"{verb}-{after}": (f"tokens=5,{instruction}_after={after}", NO_PAUSES)
+        for verb, instruction in (("stalls", "stall"), ("drops", "drop"), ("breaks", "error"))
+        for after in (0, 2)
+    },
     **{
         f"status-{status}": (f"fail={status},retry_after=7s", PATIENT)
         for status in (400, 401, 404, 429, 500, 503)
@@ -77,16 +92,38 @@ def upstream() -> Iterator[tuple[Slot, str]]:
         yield slot, url
 
 
-@pytest.fixture(scope="session")
-def gateway(upstream: tuple[Slot, str]) -> Iterator[str]:
+def _dataplane(upstream_url: str, max_request_bytes: int) -> ASGIApp:
     with pytest.MonkeyPatch.context() as environment:
         environment.setenv("FAKE_KEY", "fake-secret")
-        config = read_config(configuration(upstream[1]), SystemClock())
-    dataplane = Dataplane(
-        config, lambda: HttpcoreClient(allow_private=True), max_request_bytes=MAX_REQUEST_BYTES
-    )
-    with running(dataplane.app()) as url:
+        config = read_config(configuration(upstream_url), SystemClock())
+    return Dataplane(
+        config, lambda: HttpcoreClient(allow_private=True), max_request_bytes=max_request_bytes
+    ).app()
+
+
+@pytest.fixture(scope="session")
+def gateway(upstream: tuple[Slot, str]) -> Iterator[str]:
+    with running(_dataplane(upstream[1], MAX_REQUEST_BYTES)) as url:
         yield url
+
+
+@pytest.fixture(scope="module")
+def watched_gateway(upstream: tuple[Slot, str]) -> Iterator[tuple[Slot, str]]:
+    """A gateway whose event loop logs every callback that takes longer than 50 ms.
+
+    Another app can take its place in the slot, to check that this works.
+    """
+    slot = Slot()
+    slot.app = _dataplane(upstream[1], 32 * 1024 * 1024)
+
+    async def watched(scope: Scope, receive: Receive, send: Send) -> None:
+        loop = asyncio.get_running_loop()
+        loop.slow_callback_duration = 0.05
+        loop.set_debug(True)
+        await slot(scope, receive, send)
+
+    with running(watched) as url:
+        yield slot, url
 
 
 @pytest.fixture

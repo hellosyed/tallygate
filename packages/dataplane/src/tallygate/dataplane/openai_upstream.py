@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from contextlib import aclosing, asynccontextmanager, suppress
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -12,11 +14,14 @@ from pydantic_core import from_json
 
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.core.openai.base import to_json
-from tallygate.core.openai.chat import ChatCompletion, ChatCompletionRequest
+from tallygate.core.openai.chat import ChatCompletion, ChatCompletionChunk, ChatCompletionRequest
 from tallygate.dataplane.offload import offload
 from tallygate.providers.http import UpstreamRequest
+from tallygate.providers.sse import EventTooLargeError, SSEDecoder
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, AsyncIterator
+
     from tallygate.core.openai.embeddings import EmbeddingRequest
     from tallygate.dataplane.static_config import Target
     from tallygate.providers.http import UpstreamClient, UpstreamResponse
@@ -24,6 +29,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _MAX_ERROR_BYTES = 64 * 1024
+_DRAIN_SECONDS = 0.5
 _CLASSES = {
     401: ErrorClass.AUTH_ERROR,
     403: ErrorClass.AUTH_ERROR,
@@ -62,6 +68,58 @@ async def chat(
     raise problem
 
 
+@asynccontextmanager
+async def stream(
+    client: UpstreamClient, target: Target, request: ChatCompletionRequest, *, size: int
+) -> AsyncGenerator[AsyncIterator[ChatCompletionChunk]]:
+    """Leaving the block before the last chunk cancels the request."""
+    body = await offload(lambda: _encode(request, target), size=size)
+    async with client.stream(_post(target, "/chat/completions", body), target.timeouts) as response:
+        await _check(response, target, "text/event-stream")
+        async with (
+            aclosing(response.chunks()) as pieces,
+            aclosing(_chunks(pieces, target)) as chunks,
+        ):
+            yield chunks
+            # A connection can be used again only when its response was read to the end.
+            with suppress(TimeoutError, UpstreamError):
+                async with asyncio.timeout(_DRAIN_SECONDS):
+                    async for _ in pieces:
+                        pass
+
+
+async def _chunks(
+    pieces: AsyncIterator[bytes], target: Target
+) -> AsyncGenerator[ChatCompletionChunk]:
+    """The chunks up to `[DONE]`. A stream without it was cut short."""
+    decoder = SSEDecoder()
+    async for piece in pieces:
+        try:
+            events = decoder.feed(piece)
+        except EventTooLargeError as error:
+            raise UpstreamError(
+                ErrorClass.SERVER_ERROR, "The provider sent an event that is too large."
+            ) from error
+        for event in events:
+            if event.data == b"[DONE]":
+                return
+            yield await _chunk(event.data, target)
+    raise UpstreamError(ErrorClass.SERVER_ERROR, "The provider's answer ended too early.")
+
+
+async def _chunk(data: bytes, target: Target) -> ChatCompletionChunk:
+    try:
+        return await offload(lambda: ChatCompletionChunk.model_validate_json(data), size=len(data))
+    except ValidationError as error:
+        problem = _not_understood(error, target)
+    detail = _error_detail(data)
+    if detail:
+        # The status was already sent as 200. Some servers put the real one here.
+        code = detail.get("code")
+        raise _failure(code if isinstance(code, int) else 500, detail, None, target)
+    raise problem
+
+
 async def embed(
     client: UpstreamClient, target: Target, request: EmbeddingRequest, *, size: int
 ) -> bytes:
@@ -93,7 +151,9 @@ async def _json_body(response: UpstreamResponse, target: Target) -> bytes:
 async def _check(response: UpstreamResponse, target: Target, content_type: str) -> None:
     """Raise unless this is a successful response of the right kind."""
     if response.status != 200:  # noqa: PLR2004
-        raise await _failure(response, target)
+        detail = _error_detail(await response.read(_MAX_ERROR_BYTES))
+        retry_after = _retry_after(response.headers.get("retry-after", ""))
+        raise _failure(response.status, detail, retry_after, target)
     received = response.headers.get("content-type", "").partition(";")[0].strip().lower()
     if received != content_type:
         logger.warning("provider %s sent %r", target.upstream.name, received)
@@ -102,23 +162,22 @@ async def _check(response: UpstreamResponse, target: Target, content_type: str) 
         )
 
 
-async def _failure(response: UpstreamResponse, target: Target) -> UpstreamError:
-    detail = _error_detail(await response.read(_MAX_ERROR_BYTES))
+def _failure(
+    status: int, detail: dict[str, JsonValue], retry_after: timedelta | None, target: Target
+) -> UpstreamError:
     code = detail.get("code")
     fallback = (
-        ErrorClass.BAD_REQUEST if 400 <= response.status < 500 else ErrorClass.SERVER_ERROR  # noqa: PLR2004
+        ErrorClass.BAD_REQUEST if 400 <= status < 500 else ErrorClass.SERVER_ERROR  # noqa: PLR2004
     )
     error_class = (_CODES.get(code) if isinstance(code, str) else None) or _CLASSES.get(
-        response.status, fallback
+        status, fallback
     )
-    logger.warning(
-        "provider %s answered %d (%s)", target.upstream.name, response.status, error_class
-    )
+    logger.warning("provider %s answered %d (%s)", target.upstream.name, status, error_class)
     if error_class in _MESSAGES:
         return UpstreamError(
             error_class,
             _MESSAGES[error_class],
-            retry_after=_retry_after(response.headers.get("retry-after", "")),
+            retry_after=retry_after,
         )
     # The caller's own mistake, so the provider's explanation is for them.
     message, param = detail.get("message"), detail.get("param")
