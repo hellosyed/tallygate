@@ -11,6 +11,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import Response
 from starlette.routing import Route
 
+from tallygate.core.clock import SystemClock
 from tallygate.core.errors import (
     GatewayError,
     InvalidRequestError,
@@ -20,6 +21,7 @@ from tallygate.core.errors import (
     UnknownUrlError,
     error_reply,
 )
+from tallygate.core.ids import IdGenerator
 from tallygate.core.openai.base import to_json
 from tallygate.core.openai.chat import ChatCompletionRequest
 from tallygate.core.openai.embeddings import EmbeddingRequest
@@ -27,6 +29,7 @@ from tallygate.core.openai.models import Model, ModelList
 from tallygate.dataplane import openai_upstream
 from tallygate.dataplane.offload import offload
 from tallygate.dataplane.parsing import parse_request
+from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
 
 if TYPE_CHECKING:
@@ -62,6 +65,9 @@ class Dataplane:
                 Route("/v1/chat/completions", self._chat, methods=["POST"]),
                 Route("/v1/embeddings", self._embeddings, methods=["POST"]),
                 Route("/v1/models", self._models, methods=["GET"]),
+                Route("/healthz", _healthy, methods=["GET"]),
+                # The same for now: the process does not start without a configuration.
+                Route("/readyz", _healthy, methods=["GET"]),
             ],
             # `Exception` is for bugs. The server logs those as well.
             exception_handlers={
@@ -73,7 +79,7 @@ class Dataplane:
             lifespan=self._lifespan,
         )
         app.router.redirect_slashes = False
-        return app
+        return RequestIds(app, IdGenerator(SystemClock()))
 
     @asynccontextmanager
     async def _lifespan(self, _: Starlette) -> AsyncIterator[None]:
@@ -130,6 +136,10 @@ class Dataplane:
                 raise too_large
             chunks.append(chunk)
         return b"".join(chunks)
+
+
+async def _healthy(_: Request) -> Response:
+    return _json(b'{"status":"ok"}')
 
 
 def _json(body: bytes, status: int = 200) -> Response:
