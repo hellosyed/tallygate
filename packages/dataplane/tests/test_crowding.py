@@ -56,6 +56,8 @@ def test_anything_can_be_checked(body: bytes, window: int) -> None:
         b"[" + b"{}," * MAX_PARTS + b"{}]",
         b'{"\\u0072ole":1,' * MAX_PARTS,
         b"[" + b"1," * MAX_ITEMS + b"1,1]",
+        # Half of both, and a little more.
+        b"[" + b"[]," * (MAX_PARTS // 2) + b"1," * (MAX_ITEMS // 2) + b"1]",
     ],
 )
 def test_crowds_are_refused(body: bytes) -> None:
@@ -66,8 +68,9 @@ def test_crowds_are_refused(body: bytes) -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        b"[" + b"{}," * (MAX_PARTS - 2) + b"{}]",
-        b"[" + b"1," * MAX_ITEMS + b"1]",
+        b"{" * MAX_PARTS,
+        b"1," * MAX_ITEMS,
+        b"[" * (MAX_PARTS // 2) + b"1," * (MAX_ITEMS // 2),
         # Text that looks like code, with quotes in it.
         json.dumps('{"a": [1, 2]}, ' * MAX_ITEMS).encode(),
     ],

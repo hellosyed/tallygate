@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from tallygate.core.errors import InvalidRequestError
-from tallygate.core.openai.chat import ChatCompletionRequest
+from tallygate.core.openai.chat import MAX_MESSAGES, ChatCompletionRequest
 from tallygate.core.openai.embeddings import EmbeddingRequest
 from tallygate.dataplane.parsing import parse_request
 from tallygate.testing.golden import golden_files
@@ -104,7 +104,11 @@ def test_a_good_request_is_parsed() -> None:
         ({"model": "m", "messages": [USER], "stream": 1}, "stream", "expected true or false."),
         ({"model": "m", "messages": [USER], "n": 0}, "n", "greater than or equal to 1."),
         ({"model": "m", "messages": [USER], "stop": [5]}, "stop[0]", "expected a string."),
-        ({"model": "m", "messages": [USER] * 10_001}, "messages", "expected at most 10000 items."),
+        (
+            {"model": "m", "messages": [USER] * (MAX_MESSAGES + 1)},
+            "messages",
+            f"expected at most {MAX_MESSAGES} items.",
+        ),
         ({"model": "m", "messages": [USER], "x": [{}] * 100_000}, None, "too many parts."),
     ],
 )

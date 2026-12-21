@@ -16,12 +16,15 @@ from tallygate.core.openai.chat import MAX_MESSAGES
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-MAX_PARTS = 100_000
-"""Fields, objects and lists. Reading this many takes about 25 ms on an M2 Pro. A conversation
-of 10,000 messages with a tool call in every other one has about 80,000."""
+MAX_PARTS = 15_000
+"""Fields, objects and lists. A tool call with its result has 16, and a tool often 20 to 100."""
 
-MAX_ITEMS = 500_000
-"""Values in lists, such as the tokens of an embedding request, which cost a tenth as much."""
+MAX_ITEMS = 200_000
+"""Values in lists, such as the tokens of an embedding request, which cost much less.
+
+Both limits are for a request that has nothing else. One with half of the parts may have half of
+the items. They were chosen by measuring: see ADR 0013.
+"""
 
 _WINDOW = 64 * 1024
 """Bytes to look at in one go. Between two windows, other threads get a turn."""
@@ -33,10 +36,11 @@ def refuse_crowds(body: bytes) -> None:
     for piece in outside_strings(body):
         parts += piece.count(b":") + piece.count(b"{") + piece.count(b"[")
         items += piece.count(b",")
-        if parts > MAX_PARTS or items > MAX_ITEMS:
+        if parts * MAX_ITEMS + items * MAX_PARTS > MAX_PARTS * MAX_ITEMS:
             raise InvalidRequestError(
-                f"The request has too many parts. It may have {MAX_MESSAGES} messages, and no "
-                f"more than {MAX_PARTS} fields, objects and lists in total."
+                f"The request has too many parts. It may have {MAX_MESSAGES} messages, and in "
+                f"total {MAX_PARTS} fields, objects and lists, or {MAX_ITEMS} items in lists, or "
+                "half of each."
             )
 
 

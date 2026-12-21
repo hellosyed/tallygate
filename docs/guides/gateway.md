@@ -44,10 +44,12 @@ Requests have limits, because one that takes long to read holds up all the other
 
 | Limit | Value | Error |
 | --- | --- | --- |
-| Messages | 10,000 | 400 |
-| Fields, objects and lists, all together | 100,000 | 400 |
-| Items in lists, all together. This is mostly for embedding requests that are already split into tokens | 500,000 | 400 |
+| Messages | 2,500 | 400 |
+| Fields, objects and lists, all together. A tool call with its result has 16 | 15,000 | 400 |
+| Items in lists, all together. This is mostly for embedding requests that are already split into tokens | 200,000 | 400 |
 | Bytes | 32 MiB, or `TALLYGATE_DATAPLANE_MAX_REQUEST_BYTES` | 413 |
+
+The second and third share one allowance: a request with half of the fields may have half of the items. [How these were chosen](../adr/0013-worker-model.md#limits-on-requests).
 
 Parameters that the model does not take are [left out or refused](#parameters-that-a-model-does-not-take), never ignored without a word.
 

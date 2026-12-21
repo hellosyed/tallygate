@@ -11,6 +11,7 @@ The gateway mostly waits for providers. Its own work for a request takes about a
 ## Decision
 
 - **One process with one event loop per pod**, to start with. More traffic means more pods.
+- **More streams also mean more pods.** `aiohttp` would save about a sixth of the processor time of a stream, which is [not worth changing the client for](0003-upstream-http-client.md#each-chunk-of-a-stream).
 - `uvloop` and `httptools`, which are faster than the pure Python versions and need no changes to the code.
 - Work that depends on the size of a body goes to a thread when the body is large. A test fails if a callback holds up the event loop for more than 50 ms.
 
@@ -20,5 +21,31 @@ The gateway mostly waits for providers. Its own work for a request takes about a
 - **Streaming decides how many pods are needed**, not requests per second. 300 requests per second with streams of 300 chunks would take about seven on the computer that was measured. Not decoding chunks that nothing has to look at [lowered that by only about 5 percent](0003-upstream-http-client.md#each-chunk-of-a-stream).
 - When a process dies or stalls, one pod is affected, and Kubernetes already knows what to do about that.
 - Memory for the configuration is not shared, so many small pods use more of it than one large pod with workers would.
-- The JSON parser keeps the interpreter lock while it reads, so a thread does not help against a request with hundreds of thousands of tiny parts: 130,000 tiny messages held up everything else for about 100 ms. **A request may therefore have at most 10,000 messages**, and 100,000 fields, objects and lists or 500,000 list items in total. Requests over that are refused before they are parsed. At the limit, reading a request holds up the others for about 25 ms on an M2 Pro. If somebody needs more, parsing has to move to another process.
+- The JSON parser keeps the interpreter lock while it reads, so a thread does not help against a request with very many tiny parts. **Requests therefore have [limits](#limits-on-requests)**, which are checked before anything is parsed. If somebody needs more, parsing has to move to another process.
+- Python's garbage collector now and then stops everything to look at all objects, which took 10 to 27 ms on an M2 Pro, however small the request was. Most of those objects are there from the start and never go away, so the gateway tells the collector to leave them out. That brought it down to between 0 and 2 ms in most cases, and 9 ms at most.
 - To be looked at again when the performance report is written, with the final set of features and in a real container.
+
+## Limits on requests
+
+| | Limit |
+| --- | --- |
+| Messages | 2,500 |
+| Fields, objects and lists | 15,000 |
+| Items in lists | 200,000 |
+
+The last two share one allowance: a request with half of the parts may have half of the items. A tool call with its result has 16 parts, and a tool often has 20 to 100, so there is room for 100 tools of 80 parts and 400 tool calls in one request.
+
+The first limits were 10,000, 100,000 and 500,000. They were chosen on an M2 Pro. GitHub's runners are two to three times slower, and there the test that allows 50 ms saw up to 73 ms for 10,000 messages. Requests full of tool calls were worse, with up to 174 ms, and no test covered them. The new limits were chosen on those runners: six of them, with Python 3.12 and 3.13, and 15 requests of each kind on each one. These are the numbers of the slowest one, for requests exactly at the limit:
+
+| | In the test, median (longest) | On its own, median (longest) |
+| --- | --- | --- |
+| 2,500 messages of 800 characters | 21 ms (27) | 9 ms (see below) |
+| Content parts, in one message or in many | 19 ms (21) | 6 ms (9) |
+| Tools | 17 ms (18) | 6 ms (8) |
+| Tool calls, with or without results | 17 ms (22) | 6 ms (9) |
+| Tokens to embed | 21 ms (26) | 17 ms (23) |
+| Texts to embed | 30 ms (34) | 21 ms (32) |
+
+*On its own* is how long a timer in the gateway had to wait, with the gateway in its own process. The test shows more, because its client and its provider share the process, and because the debug mode of `asyncio`, which it needs, lets the work of a thread add up. The first request of a new process waits for about 50 ms once, whatever is in it.
+
+**The number of bytes matters too, and has no such margin.** The longest wait was 26 ms for an image of 20 MB. For 30 MB of ordinary text it was 69 ms, with a median of 42 ms. A text of nothing but escaped characters takes longest: on an M2 Pro, 13 ms for 4 MB of quotes and 71 ms for 32 MB. No model reads that much text today, so there is no limit for it. `TALLYGATE_DATAPLANE_MAX_REQUEST_BYTES` can be lowered where that matters.

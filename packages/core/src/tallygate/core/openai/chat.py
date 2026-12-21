@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, NonNegativeInt, Tag
+from pydantic import Field, JsonValue, NonNegativeInt, SerializeAsAny, Tag
 
 from tallygate.core.money import TokenCounts
 from tallygate.core.openai.base import LongList, Number, WireModel, kind_or_other
 
-MAX_MESSAGES = 10_000
+MAX_MESSAGES = 2_500
 """A limit of the gateway, not of OpenAI: every message takes time to read, and meanwhile
 nothing else in the process can run."""
 
@@ -54,7 +54,9 @@ type ContentPart = Annotated[
     | Annotated[OtherPart, Tag("other")],
     kind_or_other("text", "image_url", "refusal"),
 ]
-type Content = str | LongList[ContentPart]
+type Content = SerializeAsAny[str | LongList[ContentPart]]
+"""Written by what it is. Otherwise every list is first tried as a text, which makes writing a
+request with many of them take half as long again."""
 
 
 # Tool calls
