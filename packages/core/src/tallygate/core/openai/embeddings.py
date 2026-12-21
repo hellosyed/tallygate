@@ -7,14 +7,14 @@ from typing import Annotated, Literal
 from pydantic import Field, NonNegativeInt
 
 from tallygate.core.money import TokenCounts
-from tallygate.core.openai.base import Number, WireModel
+from tallygate.core.openai.base import LongList, Number, WireModel
 
 
 class EmbeddingRequest(WireModel):
     """OpenAI refuses unknown fields here. They are kept all the same, for other servers."""
 
     model: str
-    input: str | list[str] | list[int] | list[list[int]]
+    input: str | LongList[str] | LongList[int] | LongList[LongList[int]]
     """One text, several texts, or the same already split into tokens."""
     encoding_format: str | None = None
     dimensions: Annotated[int, Field(ge=1)] | None = None

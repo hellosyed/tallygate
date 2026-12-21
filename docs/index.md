@@ -3,7 +3,7 @@
 TallyGate is a self-hosted gateway for LLM traffic. Applications talk to it with the OpenAI SDKs they already use. It decides which provider answers, enforces rate limits and budgets before money is spent, and records what every request cost.
 
 !!! warning "Early development"
-    There is nothing to run yet. These pages describe the design being built. Each feature gets its own page when it works.
+    A first version of the gateway [runs on your machine](guides/gateway.md), without authentication, limits or budgets. The architecture pages describe the design being built. Each feature gets its own guide when it works.
 
 ## Where to go next
 

@@ -44,7 +44,7 @@ def running(app: ASGIApp, certificate: Path | None = None) -> Iterator[str]:
     server = uvicorn.Server(
         uvicorn.Config(
             app,
-            lifespan="off",
+            lifespan="auto",
             log_level="critical",
             access_log=False,
             timeout_graceful_shutdown=1,

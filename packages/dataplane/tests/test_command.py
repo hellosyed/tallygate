@@ -1,0 +1,53 @@
+"""Starting the data plane from the command line."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import pytest
+
+from tallygate.dataplane.command import dataplane
+from tallygate.dataplane.offload import INLINE_BYTES, offload
+from tallygate.dataplane.settings import DataplaneSettings
+
+EXAMPLE = Path(__file__).parents[3] / "examples" / "config" / "local.yaml"
+
+
+def test_a_wrong_setting_is_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("TALLYGATE_DATAPLANE_CONFIG_FILE", raising=False)
+    monkeypatch.setenv("TALLYGATE_DATAPLANE_PORT", "zero")
+    with pytest.raises(SystemExit) as caught:
+        dataplane()
+    assert caught.value.code == 2
+    problems = capsys.readouterr().err.splitlines()
+    assert [line.split(":")[0] for line in problems] == [
+        "TALLYGATE_DATAPLANE_CONFIG_FILE",
+        "TALLYGATE_DATAPLANE_PORT",
+    ]
+
+
+def test_a_wrong_file_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TALLYGATE_DATAPLANE_CONFIG_FILE", str(tmp_path / "none.yaml"))
+    with pytest.raises(SystemExit) as caught:
+        dataplane()
+    assert caught.value.code == 2
+    assert "none.yaml" in capsys.readouterr().err
+
+
+def test_the_defaults_are_safe(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TALLYGATE_DATAPLANE_CONFIG_FILE", str(EXAMPLE))
+    settings = DataplaneSettings()
+    assert settings.host == "127.0.0.1"
+    assert not settings.allow_private_upstreams
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("size", "same_thread"), [(INLINE_BYTES, True), (INLINE_BYTES + 1, False)])
+async def test_only_large_work_goes_to_a_thread(size: int, same_thread: bool) -> None:
+    here = threading.get_ident()
+    assert (await offload(threading.get_ident, size=size) == here) is same_thread

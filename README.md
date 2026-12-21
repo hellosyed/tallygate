@@ -2,7 +2,7 @@
 
 A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platform team runs shared infrastructure: config in git, hard budgets per team, and nothing slow on the request path.
 
-> **Status: early development.** The design, the tooling, the core types and the [config format](docs/reference/config-documents.md) are in place. The gateway itself does not exist yet, so there is nothing to send a request to.
+> **Status: early development.** The design, the tooling, the core types and the [config format](docs/reference/config-documents.md) are in place. A first version of the gateway [runs on your machine](docs/guides/gateway.md). It has no authentication, limits or budgets yet, so it is not ready for real traffic.
 
 ## What it will do
 

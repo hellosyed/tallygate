@@ -1,0 +1,45 @@
+# Two models from the fake provider, to try the gateway without an account or any cost.
+# Start `tallygate fake-provider` first.
+apiVersion: tallygate.dev/v1alpha1
+kind: Provider
+metadata:
+  name: fake
+spec:
+  type: fake
+  baseUrl: http://127.0.0.1:9090/v1
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Deployment
+metadata:
+  name: fake-chat
+spec:
+  provider: fake
+  # The part after `fake/` is a script: see the guide to the fake provider.
+  upstreamModel: fake/tokens=20,ttft=200ms,gap=30ms
+  capabilities: [chat]
+  maxOutputTokens: 1000
+  pricing: {inputUsdPerMillion: 0, outputUsdPerMillion: 0}
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Deployment
+metadata:
+  name: fake-embeddings
+spec:
+  provider: fake
+  upstreamModel: fake/
+  capabilities: [embeddings]
+  pricing: {inputUsdPerMillion: 0, outputUsdPerMillion: 0}
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Route
+metadata:
+  name: chat-default
+spec:
+  targets: [{deployment: fake-chat}]
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Route
+metadata:
+  name: embeddings-default
+spec:
+  targets: [{deployment: fake-embeddings}]

@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from pydantic import Field, JsonValue, NonNegativeInt, Tag
 
 from tallygate.core.money import TokenCounts
-from tallygate.core.openai.base import Number, WireModel, kind_or_other
+from tallygate.core.openai.base import LongList, Number, WireModel, kind_or_other
 
 # Content parts
 
@@ -50,7 +50,7 @@ type ContentPart = Annotated[
     | Annotated[OtherPart, Tag("other")],
     kind_or_other("text", "image_url", "refusal"),
 ]
-type Content = str | list[ContentPart]
+type Content = str | LongList[ContentPart]
 
 
 # Tool calls
@@ -107,7 +107,7 @@ class AssistantMessage(WireModel):
     content: Content | None = None
     refusal: str | None = None
     name: str | None = None
-    tool_calls: list[ToolCall] | None = None
+    tool_calls: LongList[ToolCall] | None = None
 
 
 class ToolMessage(WireModel):
@@ -220,7 +220,7 @@ class StreamOptions(WireModel):
 class ChatCompletionRequest(WireModel):
     model: str
     """For callers this is a route alias. Adapters replace it with the provider's name."""
-    messages: Annotated[list[Message], Field(min_length=1)]
+    messages: Annotated[LongList[Message], Field(min_length=1)]
 
     stream: bool | None = None
     stream_options: StreamOptions | None = None
@@ -234,7 +234,7 @@ class ChatCompletionRequest(WireModel):
     top_p: Number | None = None
     reasoning_effort: str | None = None
 
-    tools: list[Tool] | None = None
+    tools: LongList[Tool] | None = None
     tool_choice: ToolChoice | None = None
     parallel_tool_calls: bool | None = None
     response_format: ResponseFormat | None = None

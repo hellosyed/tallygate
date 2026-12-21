@@ -32,4 +32,4 @@ def test_help_lists_commands_with_their_first_line() -> None:
 
 
 def test_services_in_this_workspace_are_found() -> None:
-    assert "fake-provider" in [command.name for command in installed_commands()]
+    assert {"dataplane", "fake-provider"} <= {command.name for command in installed_commands()}

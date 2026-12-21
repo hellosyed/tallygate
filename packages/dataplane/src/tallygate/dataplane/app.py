@@ -1,0 +1,159 @@
+"""The data plane as an ASGI app."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
+
+from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
+from starlette.responses import Response
+from starlette.routing import Route
+
+from tallygate.core.errors import (
+    GatewayError,
+    InvalidRequestError,
+    MethodNotAllowedError,
+    ModelNotFoundError,
+    RequestTooLargeError,
+    UnknownUrlError,
+    error_reply,
+)
+from tallygate.core.openai.base import to_json
+from tallygate.core.openai.chat import ChatCompletionRequest
+from tallygate.core.openai.embeddings import EmbeddingRequest
+from tallygate.core.openai.models import Model, ModelList
+from tallygate.dataplane import openai_upstream
+from tallygate.dataplane.offload import offload
+from tallygate.dataplane.parsing import parse_request
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable
+
+    from starlette.requests import Request
+    from starlette.types import ASGIApp
+
+    from tallygate.config.documents import Capability
+    from tallygate.dataplane.static_config import StaticConfig, Target
+    from tallygate.providers.http import UpstreamClient
+
+
+class Dataplane:
+    """Serves the OpenAI API for the routes in a configuration."""
+
+    def __init__(
+        self,
+        config: StaticConfig,
+        new_client: Callable[[], UpstreamClient],
+        *,
+        max_request_bytes: int,
+    ) -> None:
+        self._config = config
+        self._max_request_bytes = max_request_bytes
+        # One for each provider, so that one that hangs does not use up all connections.
+        providers = {target.upstream.name for target in config.targets.values()}
+        self._clients = {name: new_client() for name in providers}
+
+    def app(self) -> ASGIApp:
+        app = Starlette(
+            routes=[
+                Route("/v1/chat/completions", self._chat, methods=["POST"]),
+                Route("/v1/embeddings", self._embeddings, methods=["POST"]),
+                Route("/v1/models", self._models, methods=["GET"]),
+            ],
+            # `Exception` is for bugs. The server logs those as well.
+            exception_handlers={
+                GatewayError: _on_error,
+                HTTPException: _on_http_error,
+                ClientDisconnect: _on_disconnect,
+                Exception: _on_error,
+            },
+            lifespan=self._lifespan,
+        )
+        app.router.redirect_slashes = False
+        return app
+
+    @asynccontextmanager
+    async def _lifespan(self, _: Starlette) -> AsyncIterator[None]:
+        yield
+        for client in self._clients.values():
+            await client.aclose()
+
+    async def _chat(self, request: Request) -> Response:
+        body = await self._body(request)
+        asked = await offload(lambda: parse_request(ChatCompletionRequest, body), size=len(body))
+        target = self._target(asked.model, "chat")
+        if asked.stream:
+            raise InvalidRequestError("Streaming is not supported yet.", param="stream")
+        answer = await openai_upstream.chat(
+            self._clients[target.upstream.name], target, asked, size=len(body)
+        )
+        return _json(to_json(answer))
+
+    async def _embeddings(self, request: Request) -> Response:
+        body = await self._body(request)
+        asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
+        target = self._target(asked.model, "embeddings")
+        return _json(
+            await openai_upstream.embed(
+                self._clients[target.upstream.name], target, asked, size=len(body)
+            )
+        )
+
+    async def _models(self, _: Request) -> Response:
+        created = int(self._config.loaded_at.timestamp())
+        models = [
+            Model(id=alias, object="model", created=created, owned_by="tallygate")
+            for alias in sorted(self._config.targets)
+        ]
+        return _json(to_json(ModelList(object="list", data=models)))
+
+    def _target(self, alias: str, capability: Capability) -> Target:
+        target = self._config.targets.get(alias)
+        if target is None:
+            raise ModelNotFoundError(f"The model '{alias[:100]}' does not exist.")
+        if capability not in target.capabilities:
+            raise InvalidRequestError(f"The model '{alias}' does not support this.", param="model")
+        return target
+
+    async def _body(self, request: Request) -> bytes:
+        limit = self._max_request_bytes
+        too_large = RequestTooLargeError(f"The request body is larger than {limit} bytes.")
+        declared = request.headers.get("content-length", "")
+        if declared.isdecimal() and int(declared) > limit:
+            raise too_large
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                raise too_large
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+
+def _json(body: bytes, status: int = 200) -> Response:
+    return Response(body, status, media_type="application/json")
+
+
+async def _on_error(_: Request, error: Exception) -> Response:
+    reply = error_reply(error)
+    response = _json(to_json(reply.body), reply.status)
+    response.headers.update(reply.headers)
+    return response
+
+
+async def _on_disconnect(_: Request, __: Exception) -> Response:
+    """The client left while it was sending its request. Nobody will read this."""
+    return Response(status_code=400)
+
+
+async def _on_http_error(request: Request, error: Exception) -> Response:
+    """Starlette raises these itself, for an unknown path or method."""
+    where = f"{request.method} {request.url.path}"
+    if isinstance(error, HTTPException) and error.status_code == 405:  # noqa: PLR2004
+        response = await _on_error(request, MethodNotAllowedError(f"{where} is not allowed."))
+        response.headers.update(error.headers or {})
+        return response
+    return await _on_error(request, UnknownUrlError(f"There is nothing at {where}."))

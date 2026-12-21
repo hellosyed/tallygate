@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 # JSON Schema cannot express these, or not in a way that gives a readable error.
 ONLY_THE_MODELS_CATCH = {
+    "address that is not ASCII",
     "address that is a file",
     "address with a bad port",
     "address with a password",
