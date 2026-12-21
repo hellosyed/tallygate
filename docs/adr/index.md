@@ -12,6 +12,7 @@ Each record covers one decision: the situation, what was chosen, and what it cos
 | [0006](0006-money-and-rounding.md) | Money is integer micro-dollars, rounded up once per attempt |
 | [0007](0007-wire-models.md) | Wire models keep what they do not understand |
 | [0008](0008-config-documents.md) | Config documents are strict, and refer to things by name |
+| [0009](0009-parameter-support.md) | Parameters a model does not take are dropped with a notice, or rejected |
 | [0013](0013-worker-model.md) | One data plane process per pod |
 
 The missing numbers are reserved for decisions that are still to be made.
