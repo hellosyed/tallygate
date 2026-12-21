@@ -357,7 +357,9 @@ def test_a_client_that_leaves_a_stalled_stream_is_counted(
     client: httpx2.Client, provider: FakeProvider
 ) -> None:
     with client.stream("POST", OPENAI, json=chat("stall_after=2", stream=True)) as response:
-        next(response.iter_bytes())
+        # Without a name, the iterator would be gone after this line, and the connection with it.
+        pieces = response.iter_bytes()
+        next(pieces)
         assert (provider.stats.active, provider.stats.cancelled) == (1, 0)
     eventually(lambda: provider.stats.cancelled == 1)
     assert (provider.stats.active, provider.stats.completed) == (0, 0)

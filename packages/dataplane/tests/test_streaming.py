@@ -270,8 +270,11 @@ def test_leaving_in_the_middle_cancels_the_request(
     client: httpx2.Client, provider: FakeProvider
 ) -> None:
     with client.stream("POST", CHAT, json=chat("trickles")) as response:
-        next(response.iter_bytes())
-        assert provider.stats.active == 1
+        # Without a name, the iterator would be gone after this line, and the connection with it.
+        pieces = response.iter_bytes()
+        for _ in range(3):
+            next(pieces)
+        assert (provider.stats.active, provider.stats.cancelled) == (1, 0)
     eventually(lambda: provider.stats.cancelled == 1)
     assert provider.stats.active == 0
 
