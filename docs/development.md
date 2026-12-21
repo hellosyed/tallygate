@@ -42,6 +42,7 @@ Every port is bound to loopback, because these logins are only suitable for a lo
 | Command | Runs | Needs |
 | --- | --- | --- |
 | `just test` | Unit tests | Nothing |
+| `just test --cov` | Unit tests, failing below 85 percent coverage of the core packages, as CI does | Nothing |
 | `just test-integration` | Tests against real datastores in throwaway containers | Docker |
 | `just docs` | A strict build of this site | Nothing |
 | `just audit` | A check of locked dependencies for known vulnerabilities | Network |

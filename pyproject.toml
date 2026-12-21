@@ -135,14 +135,15 @@ markers = [
 
 [tool.coverage.run]
 branch = true
-# The packages where a missed branch costs money or drops traffic.
-source_pkgs = [
-    "tallygate.config",
-    "tallygate.core",
-    "tallygate.dataplane",
-    "tallygate.limits",
-    "tallygate.providers",
-    "tallygate.routing",
+# The packages where a missed branch costs money or drops traffic. These are folders and not
+# package names, so that code which no test imports counts as missed instead of being left out.
+source = [
+    "packages/config/src/tallygate/config",
+    "packages/core/src/tallygate/core",
+    "packages/dataplane/src/tallygate/dataplane",
+    "packages/limits/src/tallygate/limits",
+    "packages/providers/src/tallygate/providers",
+    "packages/routing/src/tallygate/routing",
 ]
 
 [tool.coverage.report]
