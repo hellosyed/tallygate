@@ -15,6 +15,14 @@ just lint test
 
 Run `just` on its own to list every recipe.
 
+## Run the gateway
+
+```bash
+just dev
+```
+
+This starts the [gateway](guides/gateway.md) on port 8080 with a fake provider behind it. Stop both with Ctrl+C.
+
 ## Local infrastructure
 
 ```bash
@@ -44,12 +52,13 @@ Every port is bound to loopback, because these logins are only suitable for a lo
 | `just test` | Unit tests | Nothing |
 | `just test --cov` | Unit tests, failing below 85 percent coverage of the core packages, as CI does | Nothing |
 | `just test-integration` | Tests against real datastores in throwaway containers | Docker |
+| `just e2e` | The OpenAI SDK against a real gateway and fake provider | Nothing |
 | `just docs` | A strict build of this site | Nothing |
 | `just audit` | A check of locked dependencies for known vulnerabilities | Network |
 
 ## Generated pages
 
-The [config document reference](reference/config-documents.md) and its JSON Schemas are written by a script from the models in `packages/config`. After changing those, run:
+The [config document reference](reference/config-documents.md), its JSON Schemas and the [settings reference](reference/settings.md) are written by a script from the models in the code. After changing those, run:
 
 ```bash
 just docs-generate
