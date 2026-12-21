@@ -14,6 +14,7 @@ dependencies = [
 ]
 
 [project.entry-points."tallygate.providers"]
+anthropic = "tallygate.providers.anthropic.adapter:AnthropicAdapter"
 fake = "tallygate.providers.openai_compatible:OpenAICompatibleAdapter"
 ollama = "tallygate.providers.openai_compatible:OllamaAdapter"
 openai = "tallygate.providers.openai:OpenAIAdapter"
