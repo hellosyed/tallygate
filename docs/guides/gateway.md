@@ -59,6 +59,8 @@ Add `"stream": true` to get the answer in pieces, as they are made.
 - **Failures after that end the stream with an error event**, `data: {"error": {...}}`, and no `[DONE]`. The OpenAI SDKs raise an exception for it.
 - **A client that leaves cancels the request to the provider**, with or without streaming.
 
+Usage is reported in the last chunk if the request has `"stream_options": {"include_usage": true}`. The gateway asks the provider for it in any case, because it has to know what an answer costs.
+
 Each route can set four `timeouts`:
 
 | Field | Limits the time |

@@ -10,6 +10,8 @@ import pytest
 
 from tallygate.core.clock import ManualClock
 from tallygate.dataplane.static_config import ConfigError, StaticConfig, load_config, read_config
+from tallygate.providers.adapter import Endpoint
+from tallygate.providers.openai_compatible import OpenAICompatibleAdapter
 
 EXAMPLES = Path(__file__).parents[3] / "examples" / "config"
 CLOCK = ManualClock(datetime(2026, 12, 21, tzinfo=UTC))
@@ -41,10 +43,11 @@ def config(
 
 def test_a_route_leads_to_a_model_at_a_provider() -> None:
     target = config().targets["chat"]
-    assert (target.model, target.upstream.name) == ("big", "p")
-    assert target.upstream.base_url == "http://vllm:8000/v1"
+    assert target.adapter is OpenAICompatibleAdapter
+    assert target.endpoint == Endpoint(name="p", base_url="http://vllm:8000/v1")
+    assert (target.deployment.model, target.deployment.max_output_tokens) == ("big", 9)
+    assert (target.deployment.timeouts.connect, target.deployment.timeouts.total) == (2, 300)
     assert target.capabilities == {"chat"}
-    assert (target.timeouts.connect, target.timeouts.total) == (2, 300)
 
 
 def test_the_example_can_be_loaded() -> None:
@@ -53,7 +56,7 @@ def test_the_example_can_be_loaded() -> None:
 
 
 def test_openai_has_a_known_address() -> None:
-    assert config(provider="{type: openai}").targets["chat"].upstream.base_url == (
+    assert config(provider="{type: openai}").targets["chat"].endpoint.base_url == (
         "https://api.openai.com/v1"
     )
 
@@ -66,7 +69,7 @@ def test_the_first_enabled_target_by_priority_is_used() -> None:
     route = f"{{targets: [{targets}]}}"
     disabled = document("Deployment", "b", DEPLOYMENT % ", enabled: false")
     other = document("Deployment", "a", (DEPLOYMENT % "").replace("big", "other"))
-    assert config(disabled, other, route=route).targets["chat"].model == "big"
+    assert config(disabled, other, route=route).targets["chat"].deployment.model == "big"
 
 
 def test_a_disabled_route_is_not_served() -> None:
@@ -89,12 +92,10 @@ def test_credentials_from_the_environment_and_from_files(
         loaded = config(
             document("Credential", "key", f"{{valueFrom: {source}}}"), provider=provider
         )
-        upstream = loaded.targets["chat"].upstream
-        assert upstream.headers == {
-            "Authorization": f"Bearer {expected}",
-            "OpenAI-Organization": "org-1",
-            "X-A": "b",
-        }
+        endpoint = loaded.targets["chat"].endpoint
+        assert endpoint.credential == expected
+        assert endpoint.organization == "org-1"
+        assert endpoint.headers == {"X-A": "b"}
         assert expected not in repr(loaded)
 
 
@@ -118,7 +119,7 @@ def test_a_missing_credential_file_is_an_error(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("changes", "problem"),
     [
-        ({"provider": "{type: anthropic}"}, "anthropic is not supported yet"),
+        ({"provider": "{type: gemini}"}, "Provider p: there is no provider type gemini"),
         ({"provider": "{type: fake}"}, "needs a baseUrl"),
         ({"provider": "{type: openai, credential: none}"}, "Credential none"),
         ({"deployment": DEPLOYMENT.replace("provider: p", "provider: x") % ""}, "Provider x"),

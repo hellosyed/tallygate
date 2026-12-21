@@ -26,7 +26,6 @@ from tallygate.core.openai.base import to_json
 from tallygate.core.openai.chat import ChatCompletionRequest
 from tallygate.core.openai.embeddings import EmbeddingRequest
 from tallygate.core.openai.models import Model, ModelList
-from tallygate.dataplane import openai_upstream
 from tallygate.dataplane.parsing import parse_request
 from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
@@ -39,6 +38,7 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp
 
     from tallygate.config.documents import Capability
+    from tallygate.core.clock import Clock
     from tallygate.dataplane.static_config import StaticConfig, Target
     from tallygate.providers.http import UpstreamClient
 
@@ -52,12 +52,21 @@ class Dataplane:
         new_client: Callable[[], UpstreamClient],
         *,
         max_request_bytes: int,
+        clock: Clock | None = None,
     ) -> None:
+        clock = clock or SystemClock()
         self._config = config
         self._max_request_bytes = max_request_bytes
+        self._ids = IdGenerator(clock)
         # One for each provider, so that one that hangs does not use up all connections.
-        providers = {target.upstream.name for target in config.targets.values()}
+        providers = {target.endpoint.name for target in config.targets.values()}
         self._clients = {name: new_client() for name in providers}
+        self._adapters = {
+            target.endpoint.name: target.adapter(
+                target.endpoint, self._clients[target.endpoint.name], clock
+            )
+            for target in config.targets.values()
+        }
 
     def app(self) -> ASGIApp:
         app = Starlette(
@@ -79,7 +88,7 @@ class Dataplane:
             lifespan=self._lifespan,
         )
         app.router.redirect_slashes = False
-        return RequestIds(app, IdGenerator(SystemClock()))
+        return RequestIds(app, self._ids)
 
     @asynccontextmanager
     async def _lifespan(self, _: Starlette) -> AsyncIterator[None]:
@@ -91,19 +100,21 @@ class Dataplane:
         body = await self._body(request)
         asked = await offload(lambda: parse_request(ChatCompletionRequest, body), size=len(body))
         target = self._target(asked.model, "chat")
-        client = self._clients[target.upstream.name]
+        adapter = self._adapters[target.endpoint.name]
         if asked.stream:
-            return ChatStream(openai_upstream.stream(client, target, asked, size=len(body)))
+            return ChatStream(adapter.stream(asked, target.deployment, size=len(body)))
         async with until_disconnect(request.receive):
-            return _json(await openai_upstream.chat(client, target, asked, size=len(body)))
+            answer = await adapter.chat(asked, target.deployment, size=len(body))
+        return _json(answer.body)
 
     async def _embeddings(self, request: Request) -> Response:
         body = await self._body(request)
         asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
         target = self._target(asked.model, "embeddings")
-        client = self._clients[target.upstream.name]
+        adapter = self._adapters[target.endpoint.name]
         async with until_disconnect(request.receive):
-            return _json(await openai_upstream.embed(client, target, asked, size=len(body)))
+            answer = await adapter.embed(asked, target.deployment, size=len(body))
+        return _json(answer.body)
 
     async def _models(self, _: Request) -> Response:
         created = int(self._config.loaded_at.timestamp())

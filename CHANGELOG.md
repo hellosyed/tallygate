@@ -26,3 +26,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Data plane that serves chat completions, embeddings and the model list from a YAML file: `tallygate dataplane`.
 - Limits on the number of messages and other parts in a request, checked before the request is read.
 - Adapter interface for providers, which other packages can implement and register through an entry point.
+- Token usage is always requested from providers when streaming. Callers see it only if they ask for it.
