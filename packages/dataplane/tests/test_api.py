@@ -125,6 +125,19 @@ def test_a_bad_request_names_the_field(client: httpx2.Client, provider: FakeProv
     assert provider.stats.requests == 0
 
 
+@pytest.mark.parametrize(("messages", "param"), [(10_001, "messages"), (50_000, None)])
+def test_too_many_messages(
+    client: httpx2.Client, provider: FakeProvider, messages: int, param: str | None
+) -> None:
+    many: JsonValue = [{"role": "user", "content": ""}] * messages
+    response = client.post(CHAT, json={**chat(), "messages": many})
+    assert response.status_code == 400
+    detail = error(response)
+    assert (detail["type"], detail["param"]) == ("invalid_request_error", param)
+    assert "10000" in str(detail["message"])
+    assert provider.stats.requests == 0
+
+
 @pytest.mark.parametrize("path", [CHAT, "/v1/embeddings"])
 def test_an_unknown_model(client: httpx2.Client, path: str) -> None:
     response = client.post(path, json={**chat("nope"), "input": "a"})

@@ -9,6 +9,7 @@ from pydantic import JsonValue, ValidationError
 from pydantic_core import from_json
 
 from tallygate.core.errors import InvalidRequestError
+from tallygate.dataplane.crowding import refuse_crowds
 
 if TYPE_CHECKING:
     from pydantic_core import ErrorDetails
@@ -35,6 +36,7 @@ _SAFE = {
 
 
 def parse_request[Model: WireModel](model: type[Model], body: bytes) -> Model:
+    refuse_crowds(body)
     try:
         return model.model_validate_json(body)
     except ValidationError as error:
@@ -70,6 +72,8 @@ def _reason(details: list[ErrorDetails]) -> str:
     detail = details[0]
     if detail["type"] == "union_tag_invalid":
         return f"expected one of {detail['ctx']['expected_tags']}"
+    if detail["type"] == "too_long":
+        return f"expected at most {detail['ctx']['max_length']} items"
     if detail["type"] in _SAFE:
         return detail["msg"][0].lower() + detail["msg"][1:]
     return "it is not valid"

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 import httpx2
 import pytest
 
+from tallygate.dataplane.crowding import MAX_ITEMS, MAX_PARTS
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -73,6 +75,11 @@ def conversation(messages: int, characters: int = 30) -> bytes:
     return json.dumps({"model": "chat", "messages": [message] * messages}).encode()
 
 
+def padded(message: bytes, times: int = 1) -> bytes:
+    """A request with the same message over and over, written exactly as given."""
+    return b'{"model": "chat", "messages": [' + b",".join([message] * times) + b"]}"
+
+
 CASES = {
     "a small request": (CHAT, conversation(1), answering(completion("hi"))),
     "a request just below the limit for threads": (
@@ -80,9 +87,45 @@ CASES = {
         conversation(3_500),
         answering(completion("hi")),
     ),
-    # 10,000 messages is the most that is promised. Hundreds of thousands of tiny ones would
-    # fail, here and in the case after the next: see `offload`.
     "a very long conversation": (CHAT, conversation(10_000, 800), answering(completion("hi"))),
+    "as many parts as are allowed": (
+        CHAT,
+        # A message has two fields.
+        padded(b'{"\\u0072ole": "user", "content": ""}', (MAX_PARTS - 10) // 3),
+        answering(completion("hi")),
+    ),
+    "as many items as are allowed": (
+        EMBEDDINGS,
+        b'{"model": "embed", "input": [' + b"1," * (MAX_ITEMS - 1) + b"1]}",
+        answering(b"{}"),
+    ),
+    "far too many messages": (
+        CHAT,
+        padded(b'{"\\u0072ole": "user", "content": ""}', 500_000),
+        answering(completion("hi")),
+    ),
+    "far too many parts of a message": (
+        CHAT,
+        padded(b'{"role": "user", "content": [%s]}' % (b'{"type": "text", "text": ""},' * 500_000)),
+        answering(completion("hi")),
+    ),
+    "far too many tools": (
+        CHAT,
+        padded(b'{"role": "user", "content": ""}').replace(
+            b"[", b"[" + b'{"type": "x"},' * 1_000_000, 1
+        ),
+        answering(completion("hi")),
+    ),
+    "a field that nobody knows with far too many items": (
+        CHAT,
+        conversation(1)[:-1] + b', "x": [' + b"1," * 10_000_000 + b"1]}",
+        answering(completion("hi")),
+    ),
+    "a long text full of punctuation": (
+        CHAT,
+        conversation(1).replace(b"word", b'{\\"a\\": [1, 2]},' * MIB),
+        answering(completion("hi")),
+    ),
     "a request with a large image": (
         CHAT,
         json.dumps({"model": "chat", "messages": [{**USER, "content": "x" * 20 * MIB}]}).encode(),

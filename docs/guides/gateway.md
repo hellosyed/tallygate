@@ -40,6 +40,15 @@ curl http://127.0.0.1:8080/v1/chat/completions -d '{
 
 Errors have OpenAI's shape, so the SDKs raise their usual exceptions. When a request is wrong, `param` says where, such as `messages[0].content`. An error never repeats what the request said.
 
+Requests have limits, because one that takes long to read holds up all the others:
+
+| Limit | Value | Error |
+| --- | --- | --- |
+| Messages | 10,000 | 400 |
+| Fields, objects and lists, all together | 100,000 | 400 |
+| Items in lists, all together. This is mostly for embedding requests that are already split into tokens | 500,000 | 400 |
+| Bytes | 32 MiB, or `TALLYGATE_DATAPLANE_MAX_REQUEST_BYTES` | 413 |
+
 Every response has an `x-tallygate-request-id` header. The same id is in `x-request-id`, where the OpenAI SDKs look for it.
 
 ## Streaming
