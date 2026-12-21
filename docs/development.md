@@ -1,0 +1,57 @@
+# Development
+
+## What you need
+
+- [uv](https://docs.astral.sh/uv/) 0.14 or later. It installs the right Python for you.
+- [just](https://just.systems/) and [pre-commit](https://pre-commit.com/).
+- Docker with Compose, and about 3 GB of memory for its containers.
+
+## Set up
+
+```bash
+just setup
+just lint test
+```
+
+Run `just` on its own to list every recipe.
+
+## Local infrastructure
+
+```bash
+just infra-up
+```
+
+This starts everything TallyGate depends on and returns once all of it is healthy. The TallyGate services themselves run on your machine, not in containers.
+
+| Service | Address | Login |
+| --- | --- | --- |
+| Postgres | `localhost:5432` | `tallygate` / `tallygate` |
+| Redis | `localhost:6379` | |
+| ClickHouse | `localhost:8123` (HTTP), `localhost:9000` (native) | `tallygate` / `tallygate` |
+| OpenTelemetry collector | `localhost:4317` (gRPC), `localhost:4318` (HTTP) | |
+| Jaeger | <http://localhost:16686> | |
+| Prometheus | <http://localhost:9091> | |
+| Grafana | <http://localhost:3000> | |
+
+`just infra-down` stops it and keeps the data. `just infra-reset` also deletes the data.
+
+Every port is bound to loopback, because these logins are only suitable for a local machine. Prometheus uses 9091 so that 9090 stays free for the fake provider.
+
+## Tests
+
+| Command | Runs | Needs |
+| --- | --- | --- |
+| `just test` | Unit tests | Nothing |
+| `just test-integration` | Tests against real datastores in throwaway containers | Docker |
+| `just docs` | A strict build of this site | Nothing |
+| `just audit` | A check of locked dependencies for known vulnerabilities | Network |
+
+## If Docker commands hang
+
+If `~/.docker/config.json` contains `"credsStore": "desktop"` and Docker Desktop is not running, every image pull waits forever. Start Docker Desktop, or point this project at a configuration without that line by creating a `.env` file in the repository root:
+
+```bash
+DOCKER_CONFIG=/path/to/a/folder/with/another/config.json
+```
+
+`just` loads `.env` automatically, and git ignores it.

@@ -1,0 +1,50 @@
+site_name: TallyGate
+site_description: Self-hosted, OpenAI-compatible LLM gateway with teams, hard budgets and a usage ledger
+repo_url: https://github.com/syedshariq-a/tallygate
+edit_uri: edit/main/docs/
+
+# Built-in features only: no extra plugins and no theme overrides (ADR 0005).
+theme:
+  name: material
+  features: [content.code.copy, navigation.sections, navigation.footer, toc.follow]
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      toggle: {icon: material/weather-sunny, name: Light mode}
+
+plugins: [search]
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+validation:
+  links:
+    absolute_links: warn
+    anchors: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Architecture: architecture.md
+  - Development: development.md
+  - Decisions:
+      - adr/index.md
+      - adr/0001-architecture.md
+      - adr/0002-package-graph.md
+      - adr/0003-upstream-http-client.md
+      - adr/0004-python-and-base-image.md
+      - adr/0005-documentation-generator.md

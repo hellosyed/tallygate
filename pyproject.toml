@@ -21,6 +21,9 @@ dev = [
     "ruff>=0.17.8",
     "testcontainers>=4.15.0",
 ]
+docs = [
+    "mkdocs-material>=9.8.3",
+]
 
 [tool.ruff]
 line-length = 100

@@ -1,0 +1,11 @@
+# Decisions
+
+Each record covers one decision: the situation, what was chosen, and what it costs. Records are not rewritten when a decision changes. A new one replaces them.
+
+| Record | Decision |
+| --- | --- |
+| [0001](0001-architecture.md) | Three processes, with no relational database on the request path |
+| [0002](0002-package-graph.md) | A strict package graph, with commands found through entry points |
+| [0003](0003-upstream-http-client.md) | `httpx2` for upstream calls, behind an interface |
+| [0004](0004-python-and-base-image.md) | Python 3.12 or later, shipped on Debian 13 distroless |
+| [0005](0005-documentation-generator.md) | Material for MkDocs for now, kept easy to replace |
