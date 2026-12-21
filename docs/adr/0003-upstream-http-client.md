@@ -11,7 +11,7 @@ Provider URLs are set by administrators, so the client also has to prevent serve
 ## Decision
 
 - Use `httpx2`, behind a small interface owned by the `providers` package. The implementation calls its connection layer, `httpcore2`, directly. That is where a connection is made, so it is where the check belongs, and it is public API there. The layer above adds things a gateway must not have: cookies kept between callers, and proxies and credentials read from the environment.
-- Keep it unless `aiohttp` is clearly faster behind the same interface. The [benchmark](#benchmark) says it is not.
+- Keep it unless `aiohttp` is clearly faster behind the same interface. The [benchmark](#benchmark) says it is not for whole answers. It is for streams, and [more processes are the answer to that](#each-chunk-of-a-stream), not another client.
 - Resolve and check the address in the transport itself, then connect to that checked address while keeping the original host name for TLS.
 - Refuse a name if **any** of its addresses is forbidden, instead of skipping those.
 - Private addresses need explicit permission, for model servers in the same network. **Link-local and cloud metadata addresses are never allowed**, also not with that permission: no provider lives there, and what does live there hands out credentials.
@@ -74,7 +74,8 @@ That is about 5 percent for streams, and the rounds overlap. Reading and writing
 
 - **The target of 1 ms is met at the median, but only just, and not at the 99th percentile.**
 - About nine tenths of the processor time is spent in the server and the client, not in the gateway's own code. Only another client or more processes can change much.
-- **For streams, `aiohttp` is faster**: by 0.3 ms for each chunk and with about a sixth less processor time. The rule above, a fifth of the target, was set for whole answers. Applied to the target for chunks it would be 0.2 ms, and `aiohttp` would pass it. Changing the client means writing and testing the address check again, so this stays open and is not decided here.
+- **For streams, `aiohttp` is faster**: by 0.3 ms for each chunk and with about a sixth less processor time. The rule above, a fifth of the target, was set for whole answers. Applied to the target for chunks it would be 0.2 ms, and `aiohttp` would pass it.
+- **The gateway stays on `httpcore2` all the same.** Changing the client means writing and testing the address check again, which is security code, to save a sixth. The answer to more streams is more processes, which is [one per pod](0013-worker-model.md).
 - Skipping a timeout that `httpcore2` sets up for every read would save another 3 percent. It needs a private attribute, in the code that checks addresses, and is not worth that.
 
 These numbers are from `just load` on 2026-12-21, on the same computer with 26 of 27 GB of swap in use and a load average of 2. The same command before the change gave 5.9 ms (5.6 to 6.2) for a stream and 0.89 ms for a whole answer, so it seems to show a loss. The computer was faster at that time: the old code also takes 1.25 ms for a whole answer now. Only versions that take turns can be compared.
