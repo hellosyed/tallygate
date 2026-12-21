@@ -59,7 +59,7 @@ class UpstreamResponse:
         self._first_byte_by = first_byte_by
         self._idle = idle
 
-    async def chunks(self) -> AsyncIterator[bytes]:
+    async def chunks(self) -> AsyncGenerator[bytes]:
         """The body as it arrives. Can be used once."""
         async with _limit(asyncio.timeout_at(self._first_byte_by), "did not answer in time"):
             chunk = await anext(self._body, None)

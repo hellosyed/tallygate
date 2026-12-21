@@ -38,6 +38,23 @@ curl http://127.0.0.1:8080/v1/chat/completions -d '{
 
 Errors have OpenAI's shape, so the SDKs raise their usual exceptions. When a request is wrong, `param` says where, such as `messages[0].content`. An error never repeats what the request said.
 
+## Streaming
+
+Add `"stream": true` to get the answer in pieces, as they are made.
+
+- **Failures before the first content are ordinary errors**, with a status such as 429 or 504. The gateway waits for the first piece with any content before it sends a status, so a client may see nothing for as long as the provider thinks.
+- **Failures after that end the stream with an error event**, `data: {"error": {...}}`, and no `[DONE]`. The OpenAI SDKs raise an exception for it.
+- **A client that leaves cancels the request to the provider**, with or without streaming.
+
+Each route can set four `timeouts`:
+
+| Field | Limits the time |
+| --- | --- |
+| `connectMs` | to get a connection to the provider |
+| `firstByteMs` | until the provider's answer begins |
+| `idleMs` | between two pieces of the answer. Any bytes count, including comments that some providers send to keep the connection open |
+| `totalMs` | for everything, including the time that the client takes to read |
+
 ## Configuration
 
 The file holds the same [config documents](../reference/config-documents.md) that the control plane will manage later. `examples/config/local.yaml` is a complete one. The process itself takes a few [settings](../reference/settings.md) from the environment.
