@@ -1,6 +1,6 @@
 # 0003: httpx2 for upstream calls, behind an interface
 
-Status: accepted, 2026-12-21. Benchmark added the same day.
+Status: accepted, 2026-12-21. Benchmark added the same day, and measurements of each chunk with the provider adapters.
 
 ## Context
 
@@ -43,7 +43,7 @@ Each number is the median of five rounds, with the lowest and highest round in b
 | 160 | 8,000 | 0.6 ms | 3.9 ms | 63% |
 | 200 | 10,000 | 0.7 ms | 3.5 ms | 70% |
 
-The median did not rise up to 10,000 chunks per second. The 99th percentile was within 4 ms of the direct requests, except at 160 streams, where it was 22 ms above them. A process can use only one core, so it cannot do much more than about 14,000. That is an estimate from the processor time, not a measurement. With answers of 300 chunks it means about 45 streams per second for each process, so **300 streamed requests per second would need several processes**. The time added to each chunk was not measured, because the provider's own timers vary more than that.
+The median did not rise up to 10,000 chunks per second. The 99th percentile was within 4 ms of the direct requests, except at 160 streams, where it was 22 ms above them. A process can use only one core, so it cannot do much more than about 14,000. That is an estimate from the processor time, not a measurement. With answers of 300 chunks it means about 45 streams per second for each process, so **300 streamed requests per second would need several processes**. The time added to each chunk was measured [later](#each-chunk-of-a-stream).
 
 How it was measured:
 
@@ -52,6 +52,32 @@ How it was measured:
 - **The computer was busy**: a load average of 4 to 6 and 25 of 27 GB of swap in use. The 99th percentiles in particular say more about that than about the clients. In the first run, the direct requests of one round of streams stalled for 4.6 seconds, so the streams were measured again. The table has the second run for them.
 - **This is not the target's setup**, which is a container with two processors and 1 GiB. Everything ran on one computer, without limits. Authentication, limits, budgets and usage events do not exist yet and will add to these numbers.
 - The `aiohttp` version does not check addresses, which slightly favours it.
+
+### Each chunk of a stream
+
+Most chunks need no change, so the gateway now passes them on without reading them once the first words have arrived. It still reads every chunk that has usage, an error or the end of a choice, and every chunk from Claude, which has to be converted. Everything that arrives together is also sent on together, and one timeout is moved along instead of making a new one for each chunk.
+
+**This saved little.** The version before the adapters and the new one took turns, four rounds each:
+
+| Processor time each | Before | After |
+| --- | --- | --- |
+| Whole answers | 1.25 ms (1.23 to 1.26) | 1.22 ms (1.18 to 1.26) |
+| Streams of 50 chunks | 6.29 ms (6.19 to 6.35) | 5.96 ms (5.61 to 6.36) |
+
+That is about 5 percent for streams, and the rounds overlap. Reading and writing JSON was never the main cost. `just load` now has a bare proxy too, which uses the same server and the same client and looks at nothing. The time added to each chunk comes from a provider that writes into every chunk when it sent it:
+
+| | Target | `httpcore2` | `aiohttp` | Bare proxy on `httpcore2` |
+| --- | --- | --- | --- | --- |
+| Each chunk, median | 1 ms | 0.87 ms (0.82 to 0.97) | 0.55 ms (0.50 to 0.61) | 0.76 ms (0.57 to 0.85) |
+| Each chunk, 99th percentile | | 2.2 ms (1.6 to 2.6) | 1.3 ms (0.7 to 1.7) | 1.5 ms (1.3 to 2.0) |
+| Streams of 50 chunks, processor time each | | 6.2 ms (5.9 to 6.4) | 5.2 ms (5.0 to 5.3) | 5.5 ms (5.3 to 5.7) |
+
+- **The target of 1 ms is met at the median, but only just, and not at the 99th percentile.**
+- About nine tenths of the processor time is spent in the server and the client, not in the gateway's own code. Only another client or more processes can change much.
+- **For streams, `aiohttp` is faster**: by 0.3 ms for each chunk and with about a sixth less processor time. The rule above, a fifth of the target, was set for whole answers. Applied to the target for chunks it would be 0.2 ms, and `aiohttp` would pass it. Changing the client means writing and testing the address check again, so this stays open and is not decided here.
+- Skipping a timeout that `httpcore2` sets up for every read would save another 3 percent. It needs a private attribute, in the code that checks addresses, and is not worth that.
+
+These numbers are from `just load` on 2026-12-21, on the same computer with 26 of 27 GB of swap in use and a load average of 2. The same command before the change gave 5.9 ms (5.6 to 6.2) for a stream and 0.89 ms for a whole answer, so it seems to show a loss. The computer was faster at that time: the old code also takes 1.25 ms for a whole answer now. Only versions that take turns can be compared.
 
 ## Consequences
 

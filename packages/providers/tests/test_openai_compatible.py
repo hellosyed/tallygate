@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
+from pydantic_core import to_json
 
 from tallygate.core.errors import InvalidRequestError, UpstreamError
 from tallygate.core.openai.chat import ChatCompletion
@@ -163,6 +164,22 @@ async def test_a_stream_may_end_without_saying_so_once_it_has_finished() -> None
     assert len((await stream(finish, end=b"")).chunks) == 1
     with pytest.raises(UpstreamError, match="too early"):
         await stream({"choices": [{"delta": {"content": "hi"}}]}, end=b"")
+
+
+async def test_the_end_is_noticed_beside_an_ordinary_choice() -> None:
+    """With `n`, one choice can finish in a chunk where another goes on."""
+    fields: dict[str, JsonValue] = {
+        "id": "c",
+        "object": "chat.completion.chunk",
+        "created": 1,
+        "model": "m",
+    }
+    text: JsonValue = {"index": 0, "delta": {"content": "a"}, "finish_reason": None}
+    end: JsonValue = {"index": 1, "delta": {}, "finish_reason": "stop"}
+    chunks = [{**fields, "choices": [text]}, {**fields, "choices": [text, end]}]
+    client = CannedClient.events(*(encode(to_json(chunk)) for chunk in chunks))
+    result = await streamed(adapter(OpenAICompatibleAdapter, client), chat_request())
+    assert result.chunks == chunks
 
 
 async def test_an_error_in_a_stream_is_not_repaired() -> None:

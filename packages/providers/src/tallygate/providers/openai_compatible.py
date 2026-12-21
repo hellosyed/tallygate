@@ -114,6 +114,7 @@ class CompatibleStreamReader(OpenAIStreamReader):
     def __init__(self, repair: Callable[[Json], None], *, show_usage: bool) -> None:
         super().__init__(show_usage=show_usage)
         self._repair = repair
+        self._needs_repair = False
         self._has_finished = False
 
     @property
@@ -130,9 +131,15 @@ class CompatibleStreamReader(OpenAIStreamReader):
             if not isinstance(broken, dict) or not ("choices" in broken or "usage" in broken):
                 raise
             self._repair(broken)
+            self._needs_repair = True
             chunk, data = super()._chunk(to_json(broken))
         self._has_finished |= any(choice.finish_reason for choice in chunk.choices)
         return chunk, data
+
+    @override
+    def _is_ordinary(self, data: bytes) -> bool:
+        """Tool calls are where these servers differ most, so they are always read."""
+        return not self._needs_repair and b'"tool_calls"' not in data and super()._is_ordinary(data)
 
 
 class VLLMAdapter(OpenAICompatibleAdapter):

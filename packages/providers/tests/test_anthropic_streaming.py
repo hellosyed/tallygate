@@ -80,7 +80,7 @@ def wire(events: Iterable[Json]) -> bytes:
 
 async def read(*events: Json, into: Streamed | None = None, show_usage: bool = False) -> Streamed:
     options: Json = {"stream_options": {"include_usage": True}} if show_usage else {}
-    client = CannedClient.events(wire(events))
+    client = CannedClient.events(*(wire([event]) for event in events))
     result = await streamed(
         adapter(AnthropicAdapter, client), chat_request(stream=True, **options), into
     )
@@ -134,6 +134,10 @@ async def test_text() -> None:
         {},
     ]
     assert [part.has_content for part in result.parts] == [False, True, True, True, True]
+    client = CannedClient.events(wire([start(), ping, *text(0, "Hel"), *end()]))
+    together = await streamed(adapter(AnthropicAdapter, client), chat_request(stream=True))
+    assert len(together.parts) == 1
+    assert len(together.chunks) == 3
 
 
 async def test_tool_calls_are_counted_without_the_other_blocks() -> None:

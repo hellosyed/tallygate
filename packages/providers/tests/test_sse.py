@@ -62,6 +62,19 @@ def test_what_is_encoded_can_be_decoded(
     assert decode(*cut(stream, places)) == [ServerSentEvent(data, name) for data, name in events]
 
 
+lines = st.sampled_from(
+    [b"data: a", b"data: {}", b"data:b", b"data", b"event: ping", b"event: ", b": x", b"id: 1", b""]
+)
+ends = st.sampled_from([b"\n", b"\n", b"\n\n", b"\n\n", b"\r\n"])
+
+
+@given(pieces=st.lists(st.lists(st.tuples(lines, ends).map(b"".join), max_size=5).map(b"".join)))
+def test_the_short_way_gives_the_same_events(pieces: list[bytes]) -> None:
+    """Pieces with only whole events are not read line by line. Single bytes always are."""
+    stream = b"".join(pieces)
+    assert decode(*pieces) == decode(*(bytes([byte]) for byte in stream))
+
+
 @pytest.mark.parametrize(
     ("stream", "expected"),
     [
