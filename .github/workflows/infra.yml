@@ -1,0 +1,30 @@
+name: Local infrastructure
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/compose/**", "justfile", ".github/workflows/infra.yml"]
+  pull_request:
+    paths: ["deploy/compose/**", "justfile", ".github/workflows/infra.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    name: Compose stack becomes healthy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: just infra-up
+      - name: Show logs
+        if: failure()
+        run: docker compose -f deploy/compose/docker-compose.yml logs --tail 50
+      - run: just infra-reset
