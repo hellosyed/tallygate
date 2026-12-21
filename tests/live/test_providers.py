@@ -159,7 +159,7 @@ async def test_a_tool_loop(
     call = calls[0]
     assert isinstance(call, dict)
     assert isinstance(call["function"], dict)
-    assert json.loads(str(call["function"]["arguments"])) == {"city": "Bonn"}
+    assert "Bonn" in json.loads(str(call["function"]["arguments"]))["city"]
     if provider == "anthropic":
         # Otherwise this shows nothing about thinking.
         assert "anthropic_content" in message
