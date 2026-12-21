@@ -49,6 +49,8 @@ Requests have limits, because one that takes long to read holds up all the other
 | Items in lists, all together. This is mostly for embedding requests that are already split into tokens | 500,000 | 400 |
 | Bytes | 32 MiB, or `TALLYGATE_DATAPLANE_MAX_REQUEST_BYTES` | 413 |
 
+Parameters that the model does not take are [left out or refused](#parameters-that-a-model-does-not-take), never ignored without a word.
+
 Every response has an `x-tallygate-request-id` header. The same id is in `x-request-id`, where the OpenAI SDKs look for it.
 
 ## Streaming
@@ -103,6 +105,28 @@ These are the provider types:
 | `fake` | The [fake provider](fake-provider.md) |
 
 Servers that only almost speak the OpenAI format are common. For all types but `openai`, the gateway fills in fields that are missing from an answer, such as `id`, `created` or `finish_reason`, turns the `developer` role into `system`, and accepts a stream without `[DONE]` at its end if there was a finish reason. Installed packages can [add types](../architecture.md) through the entry point group `tallygate.providers`.
+
+### Parameters that a model does not take
+
+Some models refuse parameters that most clients send, such as `temperature`. Each provider type has defaults for that, and a deployment can override them:
+
+```yaml
+kind: Deployment
+spec:
+  # ...
+  paramSupport:
+    temperature: drop
+    logprobs: reject
+    seed: allow
+```
+
+| Value | What happens |
+| --- | --- |
+| `drop` | The parameter is left out, and the `x-tallygate-dropped-params` response header names it |
+| `reject` | The caller gets a 400 error that names the parameter |
+| `allow` | The parameter is sent. If the provider refuses it, the caller gets that error |
+
+Two names stand for ways to use a parameter: `forced_tool_choice`, for a `tool_choice` that makes the model call a tool, and `prefill`, for a last message from the assistant that the model should continue. [ADR 0009](../adr/0009-parameter-support.md) has the reasons.
 
 For now the file is read once, at the start, and these limits apply:
 

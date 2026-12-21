@@ -133,7 +133,10 @@ class Page:
             name = f"list of {self.type_name(schema['items'], plural=True)}"
         elif schema["type"] == "object" and "properties" not in schema:
             item, _ = self.resolve(schema["additionalProperties"])
-            name = "map of strings" if item.get("type") == "string" else "map of anything"
+            if "enum" in item:
+                name = f"map of {self.type_name(item)}"
+            else:
+                name = "map of strings" if item.get("type") == "string" else "map of anything"
         else:
             name = f"{schema['type']}{'s' if plural else ''}{number_range(schema)}"
         return name

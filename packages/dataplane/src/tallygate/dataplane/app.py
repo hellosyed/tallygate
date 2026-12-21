@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -30,6 +31,7 @@ from tallygate.dataplane.parsing import parse_request
 from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
 from tallygate.providers.offload import offload
+from tallygate.providers.param_support import apply_support
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -41,6 +43,10 @@ if TYPE_CHECKING:
     from tallygate.core.clock import Clock
     from tallygate.dataplane.static_config import StaticConfig, Target
     from tallygate.providers.http import UpstreamClient
+
+DROPPED_PARAMS = "x-tallygate-dropped-params"
+"""A response header with the parameters that the model does not take (ADR 0009)."""
+_MAX_NAMES = 50
 
 
 class Dataplane:
@@ -100,12 +106,16 @@ class Dataplane:
         body = await self._body(request)
         asked = await offload(lambda: parse_request(ChatCompletionRequest, body), size=len(body))
         target = self._target(asked.model, "chat")
+        asked, dropped = apply_support(asked, target.param_support)
+        headers = {DROPPED_PARAMS: _names(dropped)} if dropped else {}
         adapter = self._adapters[target.endpoint.name]
         if asked.stream:
-            return ChatStream(adapter.stream(asked, target.deployment, size=len(body)))
+            return ChatStream(adapter.stream(asked, target.deployment, size=len(body)), headers)
         async with until_disconnect(request.receive):
             answer = await adapter.chat(asked, target.deployment, size=len(body))
-        return _json(answer.body)
+        response = _json(answer.body)
+        response.headers.update(headers)
+        return response
 
     async def _embeddings(self, request: Request) -> Response:
         body = await self._body(request)
@@ -146,6 +156,12 @@ class Dataplane:
                 raise too_large
             chunks.append(chunk)
         return b"".join(chunks)
+
+
+def _names(dropped: list[str]) -> str:
+    """For a header. The caller chose these names, so there can be many, or strange ones."""
+    shown = [name for name in dropped if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)][:_MAX_NAMES]
+    return ", ".join(shown if len(shown) == len(dropped) else [*shown, "..."])
 
 
 async def _healthy(_: Request) -> Response:

@@ -12,6 +12,7 @@ from tallygate.core.clock import ManualClock
 from tallygate.dataplane.static_config import ConfigError, StaticConfig, load_config, read_config
 from tallygate.providers.adapter import Endpoint
 from tallygate.providers.openai_compatible import OpenAICompatibleAdapter
+from tallygate.providers.param_support import Handling
 
 EXAMPLES = Path(__file__).parents[3] / "examples" / "config"
 CLOCK = ManualClock(datetime(2026, 12, 21, tzinfo=UTC))
@@ -70,6 +71,14 @@ def test_the_first_enabled_target_by_priority_is_used() -> None:
     disabled = document("Deployment", "b", DEPLOYMENT % ", enabled: false")
     other = document("Deployment", "a", (DEPLOYMENT % "").replace("big", "other"))
     assert config(disabled, other, route=route).targets["chat"].deployment.model == "big"
+
+
+def test_a_deployment_can_differ_from_its_adapter() -> None:
+    support = ", paramSupport: {user: allow, seed: reject}"
+    ollama = config(provider="{type: ollama}", deployment=DEPLOYMENT % support).targets["chat"]
+    assert ollama.param_support.of("user") is Handling.ALLOW
+    assert ollama.param_support.of("seed") is Handling.REJECT
+    assert ollama.param_support.of("n") is Handling.REJECT
 
 
 def test_a_disabled_route_is_not_served() -> None:

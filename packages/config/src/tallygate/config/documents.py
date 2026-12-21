@@ -6,6 +6,7 @@ under each field ends up in the generated reference, so it is written for operat
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -17,6 +18,7 @@ from pydantic import (
     PositiveInt,
     StringConstraints,
     TypeAdapter,
+    field_validator,
     model_validator,
 )
 
@@ -148,6 +150,9 @@ class PricingSpec(ConfigModel):
 type Capability = Literal["chat", "tools", "vision", "embeddings", "json_schema"]
 
 
+_NEVER_OPTIONAL = {"model", "messages", "stream", "stream_options"}
+
+
 class DeploymentSpec(ConfigModel):
     provider: Name
     """The name of a Provider."""
@@ -160,6 +165,11 @@ class DeploymentSpec(ConfigModel):
     max_output_tokens: PositiveInt | None = None
     """The most tokens an answer can have. Required for `chat`, because budgets reserve this much
     when a caller sets no limit."""
+    param_support: dict[str, Literal["allow", "drop", "reject"]] = {}
+    """What to do with request parameters, by name, where this model differs from what the
+    provider's adapter expects. `allow` sends a parameter, `drop` leaves it out and says so in the
+    response, and `reject` refuses the request. `forced_tool_choice` and `prefill` stand for
+    making the model call a tool, and for a last message from the assistant to continue."""
     pricing: PricingSpec
     tags: Annotated[list[str], NoDuplicates()] = []
     """Your own labels, such as a region."""
@@ -170,6 +180,18 @@ class DeploymentSpec(ConfigModel):
         if "chat" in self.capabilities and self.max_output_tokens is None:
             raise ValueError("a chat deployment needs maxOutputTokens")
         return self
+
+    @field_validator("param_support")
+    @classmethod
+    def _only_what_can_be_left_out(cls, support: dict[str, str]) -> dict[str, str]:
+        for name in support:
+            if name in _NEVER_OPTIONAL:
+                raise ValueError(f"{name} is always sent")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+                raise ValueError("a parameter's name has only letters, digits, _ and -")
+        if support.get("prefill") == "drop":
+            raise ValueError("prefill can only be allowed or rejected")
+        return support
 
 
 class Deployment(Document[Literal["Deployment"], DeploymentSpec]):
