@@ -24,3 +24,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Health endpoints, and an id on every response.
 - Streaming that cancels the provider's work when the client leaves, notices a stalled provider, and reports a failure before the first content as an ordinary error.
 - Data plane that serves chat completions, embeddings and the model list from a YAML file: `tallygate dataplane`.
+- Limits on the number of messages and other parts in a request, checked before the request is read.

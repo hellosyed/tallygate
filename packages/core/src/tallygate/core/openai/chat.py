@@ -13,6 +13,10 @@ from pydantic import Field, JsonValue, NonNegativeInt, Tag
 from tallygate.core.money import TokenCounts
 from tallygate.core.openai.base import LongList, Number, WireModel, kind_or_other
 
+MAX_MESSAGES = 10_000
+"""A limit of the gateway, not of OpenAI: every message takes time to read, and meanwhile
+nothing else in the process can run."""
+
 # Content parts
 
 
@@ -220,7 +224,7 @@ class StreamOptions(WireModel):
 class ChatCompletionRequest(WireModel):
     model: str
     """For callers this is a route alias. Adapters replace it with the provider's name."""
-    messages: Annotated[LongList[Message], Field(min_length=1)]
+    messages: Annotated[LongList[Message], Field(min_length=1, max_length=MAX_MESSAGES)]
 
     stream: bool | None = None
     stream_options: StreamOptions | None = None

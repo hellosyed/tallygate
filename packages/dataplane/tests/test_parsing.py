@@ -104,6 +104,8 @@ def test_a_good_request_is_parsed() -> None:
         ({"model": "m", "messages": [USER], "stream": 1}, "stream", "expected true or false."),
         ({"model": "m", "messages": [USER], "n": 0}, "n", "greater than or equal to 1."),
         ({"model": "m", "messages": [USER], "stop": [5]}, "stop[0]", "expected a string."),
+        ({"model": "m", "messages": [USER] * 10_001}, "messages", "expected at most 10000 items."),
+        ({"model": "m", "messages": [USER], "x": [{}] * 100_000}, None, "too many parts."),
     ],
 )
 def test_chat_mistakes(body: object, param: str | None, message: str) -> None:
