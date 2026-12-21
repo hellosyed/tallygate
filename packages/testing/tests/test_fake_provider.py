@@ -361,8 +361,8 @@ def test_a_client_that_leaves_a_stalled_stream_is_counted(
         pieces = response.iter_bytes()
         next(pieces)
         assert (provider.stats.active, provider.stats.cancelled) == (1, 0)
-    eventually(lambda: provider.stats.cancelled == 1)
-    assert (provider.stats.active, provider.stats.completed) == (0, 0)
+    eventually(lambda: (provider.stats.active, provider.stats.cancelled) == (0, 1))
+    assert provider.stats.completed == 0
 
 
 def test_a_client_that_leaves_before_the_answer_is_counted(
@@ -373,9 +373,11 @@ def test_a_client_that_leaves_before_the_answer_is_counted(
     eventually(lambda: provider.stats.cancelled == 1)
 
 
-def test_the_counters_can_be_read_over_http(client: httpx2.Client) -> None:
+def test_the_counters_can_be_read_over_http(client: httpx2.Client, provider: FakeProvider) -> None:
     client.post(OPENAI, json=chat())
     client.post(OPENAI, json=chat("fail=500"))
+    # An answer can arrive before the provider has counted it.
+    eventually(lambda: provider.stats.active == 0)
     assert client.get("/fake/stats").json() == {
         "requests": 2,
         "active": 0,
