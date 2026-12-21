@@ -53,6 +53,7 @@ Every port is bound to loopback, because these logins are only suitable for a lo
 | `just test --cov` | Unit tests, failing below 85 percent coverage of the core packages, as CI does | Nothing |
 | `just test-integration` | Tests against real datastores in throwaway containers | Docker |
 | `just e2e` | The OpenAI SDK against a real gateway and fake provider | Nothing |
+| `just load` | A measurement of the time the gateway adds. It takes about three minutes, and the numbers are only good for comparing | Nothing |
 | `just docs` | A strict build of this site | Nothing |
 | `just audit` | A check of locked dependencies for known vulnerabilities | Network |
 

@@ -148,7 +148,7 @@ One `uv` workspace holds 17 packages that share the `tallygate` namespace. Each 
 
 ## Targets
 
-These are goals to measure before `v0.1.0`, not results:
+These are goals to measure before `v0.1.0`, not results. A [first benchmark](adr/0003-upstream-http-client.md#benchmark) of the bare proxy leaves plenty of room for the features still to come.
 
 - Gateway overhead under 3 ms at the median and 15 ms at the 99th percentile, at 300 requests per second on one process with 2 vCPU and 1 GiB.
 - Under 1 ms added per streamed chunk.

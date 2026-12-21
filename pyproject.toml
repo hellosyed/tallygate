@@ -13,6 +13,7 @@ members = ["packages/*"]
 
 [dependency-groups]
 dev = [
+    "aiohttp>=3.14.5",
     "anyio>=4.16.0",
     "httpx2>=2.18.1",
     "hypothesis>=6.177.1",
@@ -29,6 +30,7 @@ dev = [
     "trustme>=1.2.1",
     "types-jsonschema>=4.26.0.20261220",
     "types-pyyaml>=6.0.12.20261220",
+    "uvloop>=0.24.0",
 ]
 docs = [
     "mkdocs-material>=9.8.3",
@@ -88,6 +90,7 @@ runtime-evaluated-base-classes = [
 "**/tests/**" = ["PLR2004", "S101"]
 "tests/**" = ["PLR2004", "S101"]
 "scripts/**" = ["S101"]
+"tests/load/**" = ["T201"]
 # Pydantic copies mutable defaults, but ruff only knows direct subclasses of BaseModel.
 "packages/config/src/tallygate/config/documents.py" = ["RUF012"]
 
