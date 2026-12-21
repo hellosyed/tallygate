@@ -1,0 +1,19 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletionRequest",
+  "body": {
+    "model": "chat-default",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Hi"
+      }
+    ],
+    "response_format": {
+      "type": "json_object"
+    },
+    "stop": null,
+    "tool_choice": "required"
+  }
+}

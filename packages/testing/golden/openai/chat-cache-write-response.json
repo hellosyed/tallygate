@@ -1,0 +1,55 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletion",
+  "body": {
+    "id": "chatcmpl-1",
+    "object": "chat.completion",
+    "created": 1766300000,
+    "model": "gpt-6.2-sol",
+    "system_fingerprint": "fp_1",
+    "service_tier": "default",
+    "choices": [
+      {
+        "index": 0,
+        "finish_reason": "stop",
+        "logprobs": null,
+        "message": {
+          "role": "assistant",
+          "content": "Done.",
+          "refusal": null,
+          "annotations": [
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "start_index": 0,
+                "end_index": 4,
+                "url": "https://example.com/a?b=c",
+                "title": "Example"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 12000,
+      "completion_tokens": 500,
+      "total_tokens": 12500,
+      "prompt_tokens_details": {
+        "cached_tokens": 4000,
+        "cache_write_tokens": 7000,
+        "audio_tokens": 0,
+        "text_tokens": 12000,
+        "image_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 320,
+        "audio_tokens": 0,
+        "text_tokens": 180,
+        "accepted_prediction_tokens": 0,
+        "rejected_prediction_tokens": 0
+      }
+    }
+  }
+}

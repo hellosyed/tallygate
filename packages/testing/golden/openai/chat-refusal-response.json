@@ -1,0 +1,52 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletion",
+  "body": {
+    "id": "chatcmpl-2",
+    "object": "chat.completion",
+    "created": 1766300000,
+    "model": "gpt-6.2-sol",
+    "choices": [
+      {
+        "index": 0,
+        "finish_reason": "content_filter",
+        "logprobs": null,
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "refusal": "I can't help with that."
+        }
+      }
+    ],
+    "moderation": {
+      "input": {
+        "type": "error",
+        "code": "unavailable",
+        "message": "Try later"
+      },
+      "output": {
+        "type": "moderation_results",
+        "model": "omni-moderation-latest",
+        "results": [
+          {
+            "type": "moderation_result",
+            "model": "omni-moderation-latest",
+            "flagged": true,
+            "categories": {
+              "violence": true
+            },
+            "category_scores": {
+              "violence": 0.91
+            },
+            "category_applied_input_types": {
+              "violence": [
+                "text"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

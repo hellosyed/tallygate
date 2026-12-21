@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "source": "openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb, POST /chat/completions, example \"Logprobs\"",
+  "model": "ChatCompletionRequest",
+  "body": {
+    "model": "gpt-6-luna",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Hello!"
+      }
+    ],
+    "reasoning_effort": "none",
+    "logprobs": true,
+    "top_logprobs": 2
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "synthetic": true,
+  "source": "hand-written: parameters that OpenAI does not have, as other servers accept them",
+  "model": "ChatCompletionRequest",
+  "body": {
+    "model": "local",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "video_url",
+            "video_url": {
+              "url": "https://example.com/a.mp4"
+            },
+            "fps": 2.0
+          }
+        ]
+      }
+    ],
+    "top_k": 40,
+    "min_p": 0.05,
+    "repetition_penalty": 1.0,
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "response_format": {
+      "type": "structural_tag",
+      "structures": []
+    },
+    "tools": [
+      {
+        "type": "browser",
+        "headless": true
+      }
+    ]
+  }
+}

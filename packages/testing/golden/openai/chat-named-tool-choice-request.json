@@ -1,0 +1,28 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletionRequest",
+  "body": {
+    "model": "chat-default",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Go"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "go"
+        }
+      }
+    ],
+    "tool_choice": {
+      "type": "function",
+      "function": {
+        "name": "go"
+      }
+    }
+  }
+}
