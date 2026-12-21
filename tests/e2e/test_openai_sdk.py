@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -9,7 +10,7 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import httpx2
 import openai
@@ -20,7 +21,7 @@ from tallygate.testing.server import eventually
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from openai.types.chat import ChatCompletionMessageParam
+    from openai.types.chat import ChatCompletionFunctionToolParam, ChatCompletionMessageParam
 
 pytestmark = pytest.mark.e2e
 
@@ -46,7 +47,7 @@ apiVersion: tallygate.dev/v1alpha1
 kind: Deployment
 metadata: {{name: {name}}}
 spec:
-  provider: fake
+  provider: {provider}
   upstreamModel: "fake/{script}"
   capabilities: [chat]
   maxOutputTokens: 1000
@@ -58,6 +59,15 @@ metadata: {{name: {name}}}
 spec:
   targets: [{{deployment: {name}}}]
   timeouts: {{idleMs: 500}}
+"""
+
+
+CLAUDE = """\
+---
+apiVersion: tallygate.dev/v1alpha1
+kind: Provider
+metadata: {{name: anthropic}}
+spec: {{type: anthropic, baseUrl: "{url}/v1"}}
 """
 
 
@@ -106,7 +116,14 @@ def provider() -> Iterator[str]:
 @pytest.fixture(scope="module")
 def gateway(provider: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     config = tmp_path_factory.mktemp("config") / "config.yaml"
-    routes = [ROUTE.format(name=name, script=script) for name, script in MORE_ROUTES.items()]
+    routes = [
+        ROUTE.format(name=name, script=script, provider="fake")
+        for name, script in MORE_ROUTES.items()
+    ]
+    routes.append(CLAUDE.format(url=provider))
+    routes.append(
+        ROUTE.format(name="claude", script="tokens=5,tools=1,thinking=9", provider="anthropic")
+    )
     example = EXAMPLE.read_text().replace("http://127.0.0.1:9090", provider)
     assert provider in example
     config.write_text(example + "".join(routes))
@@ -262,3 +279,56 @@ def test_giving_up_cancels_the_request_to_the_provider(
         )
     eventually(lambda: stats(provider)["cancelled"] == before + 1)
     assert stats(provider)["active"] == 0
+
+
+# Claude, for a program that only knows OpenAI
+
+WEATHER: ChatCompletionFunctionToolParam = {
+    "type": "function",
+    "function": {
+        "name": "weather",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}},
+    },
+}
+
+
+def test_a_tool_loop_with_claude(client: openai.OpenAI) -> None:
+    messages: list[ChatCompletionMessageParam] = [*HELLO]
+    first = client.chat.completions.with_raw_response.create(
+        model="claude", messages=messages, tools=[WEATHER], temperature=0.7
+    )
+    assert first.headers["x-tallygate-dropped-params"] == "temperature"
+    said = first.parse().choices[0].message
+    assert said.tool_calls is not None
+    call = said.tool_calls[0]
+    assert call.type == "function"
+    assert json.loads(call.function.arguments) == {"city": "fake"}
+    messages.append(cast("ChatCompletionMessageParam", said.model_dump(exclude_unset=True)))
+    messages.append({"role": "tool", "tool_call_id": call.id, "content": "sunny"})
+    second = client.chat.completions.create(model="claude", messages=messages, tools=[WEATHER])
+    assert second.choices[0].finish_reason == "stop"
+
+
+def test_a_tool_loop_with_claude_that_streams(client: openai.OpenAI) -> None:
+    """The SDK puts the pieces together, and has to keep the field that it does not know."""
+    messages: list[ChatCompletionMessageParam] = [*HELLO]
+    with client.chat.completions.stream(
+        model="claude", messages=messages, tools=[WEATHER]
+    ) as stream:
+        said = stream.get_final_completion().choices[0].message
+    assert said.tool_calls is not None
+    assert json.loads(said.tool_calls[0].function.arguments) == {"city": "fake"}
+    returned = said.to_dict()
+    assert "anthropic_content" in returned
+    messages.append(cast("ChatCompletionMessageParam", returned))
+    messages.append({"role": "tool", "tool_call_id": said.tool_calls[0].id, "content": "sunny"})
+    second = client.chat.completions.create(model="claude", messages=messages, tools=[WEATHER])
+    assert second.choices[0].finish_reason == "stop"
+
+
+def test_a_forced_tool_choice_is_refused(client: openai.OpenAI) -> None:
+    with pytest.raises(openai.BadRequestError) as caught:
+        client.chat.completions.create(
+            model="claude", messages=HELLO, tools=[WEATHER], tool_choice="required"
+        )
+    assert caught.value.param == "tool_choice"

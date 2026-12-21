@@ -36,6 +36,8 @@ An `x-fake-script` header does the same and replaces whatever the model name say
 | `ttft=100ms` | In a stream, wait before the first token |
 | `gap=20ms` | In a stream, wait between tokens |
 | `tokens=200` | The length of the answer. One word is one token, and the default is 10 |
+| `tools=2` | Call the first two tools of the request, with made-up arguments. A request that ends with the results of tools gets text |
+| `thinking=50` | Think for 50 tokens first. Only in the Anthropic format |
 | `fail=429` | Answer with this status. `fail=429@0.1` does so for one request in ten |
 | `retry_after=2s` | Add a `Retry-After` header to the failure |
 | `stall_after=5` | Go silent after 5 tokens and keep the connection open |
@@ -52,6 +54,14 @@ Times are in `ms` or `s`. Answers depend only on the request, and random failure
 {"requests": 3, "active": 0, "completed": 1, "failed": 1, "cancelled": 1}
 ```
 
+## What it refuses
+
+In the Anthropic format it answers with a 400 error where Anthropic's current models do: for `temperature` and other sampling parameters, unknown fields, a forced tool choice, a last message from the assistant, tool calls without their results, and empty texts. Older models accept some of this.
+
+Thinking has a signature that depends on the whole conversation before it, as the real one does. A request that returns the thinking after changing anything earlier is refused.
+
+The OpenAI format has no such checks.
+
 ## What it does not do
 
-The text is always the same few words, and tool calls, images and reasoning are ignored. The formats are written from the providers' documentation, not recorded from their live APIs.
+The text is always the same few words, and nothing looks at images. The formats are written from the providers' documentation, not recorded from their live APIs.

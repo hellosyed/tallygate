@@ -7,7 +7,7 @@ Otherwise a mistake in shared code would agree with itself.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -21,6 +21,15 @@ class BadRequestError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class Call:
+    """One use of a tool."""
+
+    id: str
+    name: str
+    arguments: Body
+
+
+@dataclass(frozen=True, slots=True)
 class Answer:
     """What to say, before it is put in a wire format."""
 
@@ -28,10 +37,17 @@ class Answer:
     input_tokens: int
     cut_short: bool
     """The output limit was reached."""
+    calls: list[Call] = field(default_factory=list)
+    thinking: int = 0
+    """Tokens spent on thinking, which are part of the output."""
 
     @property
     def text(self) -> str:
         return "".join(self.words)
+
+    @property
+    def output_tokens(self) -> int:
+        return len(self.words) + self.thinking
 
 
 class Wire(Protocol):
@@ -62,6 +78,25 @@ def messages(body: Body) -> list[JsonValue]:
     if not isinstance(value, list) or not value:
         raise BadRequestError("messages must be a list with at least one message")
     return value
+
+
+def objects(value: JsonValue) -> list[Body]:
+    """The objects in a list. Anything else has none."""
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def example(schema: JsonValue) -> JsonValue:
+    """Some value that fits a simple JSON schema."""
+    if not isinstance(schema, dict):
+        return {}
+    options, properties = schema.get("enum"), schema.get("properties")
+    if isinstance(options, list) and options:
+        return options[0]
+    if schema.get("type") == "object":
+        fields = properties if isinstance(properties, dict) else {}
+        return {name: example(field) for name, field in fields.items()}
+    simple: Body = {"string": "fake", "integer": 1, "number": 1.5, "boolean": True, "array": []}
+    return simple.get(str(schema.get("type")))
 
 
 def count_words(messages: list[JsonValue]) -> int:

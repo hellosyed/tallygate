@@ -15,6 +15,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import Response
 
 from tallygate.testing.fake_provider import anthropic, openai
+from tallygate.testing.fake_provider.rules import check
 from tallygate.testing.fake_provider.script import Script, ScriptError, parse_script
 from tallygate.testing.fake_provider.wire import (
     Answer,
@@ -136,6 +137,8 @@ class FakeProvider:
             if path == _EMBEDDINGS:
                 await respond(_json(openai.embeddings(body)))
                 return True
+            if path == _MESSAGES:
+                check(body, request.headers)
             wire, answer = _prepare(path, body, script)
         except (BadRequestError, ScriptError) as problem:
             await respond(_json(error(400, str(problem)), 400))
@@ -171,7 +174,14 @@ def _prepare(path: str, body: Body, script: Script) -> tuple[Wire, Answer]:
         word if index == 0 else f" {word}"
         for index, word in enumerate(islice(cycle(_WORDS), count))
     ]
-    answer = Answer(words, count_words(messages(body)), cut_short=count < script.tokens)
+    calls = anthropic.calls if path == _MESSAGES else openai.calls
+    answer = Answer(
+        words,
+        count_words(messages(body)),
+        cut_short=count < script.tokens,
+        calls=calls(body, script.tools),
+        thinking=script.thinking if path == _MESSAGES else 0,
+    )
     format_ = anthropic.Messages if path == _MESSAGES else openai.ChatCompletions
     return format_(body, answer), answer
 

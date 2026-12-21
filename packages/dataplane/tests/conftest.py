@@ -55,6 +55,14 @@ ROUTES: dict[str, tuple[str, dict[str, JsonValue]]] = {
 """Model aliases, the script that the fake provider follows for each, and its timeouts."""
 
 
+CLAUDE_ROUTES = {
+    "claude": "tokens=5",
+    "claude-tools": "tokens=2,tools=2,thinking=9",
+    "claude-breaks": "tokens=5,error_after=2",
+    "claude-forced": "tokens=5",
+}
+"""The same for a provider in the Anthropic format."""
+
 PARAM_SUPPORT: dict[str, dict[str, JsonValue]] = {
     "picky": {
         "temperature": "drop",
@@ -63,7 +71,8 @@ PARAM_SUPPORT: dict[str, dict[str, JsonValue]] = {
         "logprobs": "reject",
         "forced_tool_choice": "reject",
         "prefill": "reject",
-    }
+    },
+    "claude-forced": {"forced_tool_choice": "allow", "temperature": "allow"},
 }
 """What the deployments behind some of these aliases do not take."""
 
@@ -80,9 +89,15 @@ def configuration(url: str) -> str:
             }
         )
 
-    def model(name: str, script: str, capability: str, timeouts: dict[str, JsonValue]) -> list[str]:
+    def model(
+        name: str,
+        script: str,
+        capability: str,
+        timeouts: dict[str, JsonValue],
+        provider: str = "fake",
+    ) -> list[str]:
         deployment: JsonValue = {
-            "provider": "fake",
+            "provider": provider,
             "upstreamModel": f"fake/{script}",
             "capabilities": [capability],
             "maxOutputTokens": 1000,
@@ -94,9 +109,16 @@ def configuration(url: str) -> str:
 
     credential: JsonValue = {"valueFrom": {"env": "FAKE_KEY"}}
     provider: JsonValue = {"type": "fake", "baseUrl": f"{url}/v1", "credential": "key"}
-    documents = [document("Credential", "key", credential), document("Provider", "fake", provider)]
+    anthropic: JsonValue = {"type": "anthropic", "baseUrl": f"{url}/v1", "credential": "key"}
+    documents = [
+        document("Credential", "key", credential),
+        document("Provider", "fake", provider),
+        document("Provider", "anthropic", anthropic),
+    ]
     for name, (script, timeouts) in ROUTES.items():
         documents += model(name, script, "chat", timeouts)
+    for name, script in CLAUDE_ROUTES.items():
+        documents += model(name, script, "chat", PATIENT, "anthropic")
     documents += model("embed", "", "embeddings", PATIENT)
     return "\n---\n".join(documents)
 
