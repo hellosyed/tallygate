@@ -15,8 +15,8 @@ from pydantic_core import from_json
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.core.openai.base import to_json
 from tallygate.core.openai.chat import ChatCompletion, ChatCompletionChunk, ChatCompletionRequest
-from tallygate.dataplane.offload import offload
 from tallygate.providers.http import UpstreamRequest
+from tallygate.providers.offload import offload
 from tallygate.providers.sse import EventTooLargeError, SSEDecoder
 
 if TYPE_CHECKING:

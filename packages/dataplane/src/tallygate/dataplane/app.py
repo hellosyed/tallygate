@@ -27,10 +27,10 @@ from tallygate.core.openai.chat import ChatCompletionRequest
 from tallygate.core.openai.embeddings import EmbeddingRequest
 from tallygate.core.openai.models import Model, ModelList
 from tallygate.dataplane import openai_upstream
-from tallygate.dataplane.offload import offload
 from tallygate.dataplane.parsing import parse_request
 from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
+from tallygate.providers.offload import offload
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
