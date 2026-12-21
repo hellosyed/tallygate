@@ -17,3 +17,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Schemas for every kind of config document, with an example organisation in `examples/config/`.
 - Generated reference and JSON Schema for config documents.
 - Fake provider in the OpenAI and Anthropic formats, with scripted latency, failures and broken streams: `tallygate fake-provider`.
+- Reader and writer for server-sent events.
