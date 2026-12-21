@@ -10,9 +10,11 @@ from tallygate.core.errors import ErrorClass, InvalidRequestError
 from tallygate.core.openai.chat import JsonSchemaFormat
 from tallygate.providers.anthropic.messages import transcode_messages
 from tallygate.providers.anthropic.response import decode_message
+from tallygate.providers.anthropic.stream import AnthropicStreamReader
 from tallygate.providers.anthropic.tools import tool_fields
 from tallygate.providers.anthropic.wire import ModelPage
 from tallygate.providers.http_adapter import HttpAdapter, class_of_status
+from tallygate.providers.openai import wants_usage
 from tallygate.providers.param_support import (
     FORCED_TOOL_CHOICE,
     PREFILL,
@@ -29,7 +31,6 @@ if TYPE_CHECKING:
     from tallygate.providers.adapter import Answer, Deployment
     from tallygate.providers.anthropic.wire import Json
     from tallygate.providers.http import Timeouts
-    from tallygate.providers.http_adapter import StreamReader
 
 API_VERSION = "2026-10-21"
 
@@ -149,8 +150,8 @@ class AnthropicAdapter(HttpAdapter):
         return decode_message(body, self._created())
 
     @override
-    def _reader(self, request: ChatCompletionRequest) -> StreamReader:
-        raise InvalidRequestError("Claude cannot stream here yet.", param="stream")
+    def _reader(self, request: ChatCompletionRequest) -> AnthropicStreamReader:
+        return AnthropicStreamReader(self._created(), show_usage=wants_usage(request))
 
     def _created(self) -> int:
         return int(self._clock.now().timestamp())

@@ -100,11 +100,27 @@ These are the provider types:
 | Type | For |
 | --- | --- |
 | `openai` | OpenAI |
+| `anthropic` | Anthropic. See [Claude models](#claude-models) |
 | `vllm`, `ollama` | A vLLM or Ollama server. Ollama has a default address, `http://localhost:11434/v1` |
 | `openai_compatible` | Any other server that speaks the OpenAI format. It needs a `baseUrl` |
 | `fake` | The [fake provider](fake-provider.md) |
 
-Servers that only almost speak the OpenAI format are common. For all types but `openai`, the gateway fills in fields that are missing from an answer, such as `id`, `created` or `finish_reason`, turns the `developer` role into `system`, and accepts a stream without `[DONE]` at its end if there was a finish reason. Installed packages can [add types](../architecture.md) through the entry point group `tallygate.providers`.
+Servers that only almost speak the OpenAI format are common. For `openai_compatible`, `vllm` and `ollama`, the gateway fills in fields that are missing from an answer, such as `id`, `created` or `finish_reason`, turns the `developer` role into `system`, and accepts a stream without `[DONE]` at its end if there was a finish reason. Installed packages can [add types](../architecture.md) through the entry point group `tallygate.providers`.
+
+### Claude models
+
+A provider of the type `anthropic` answers the same OpenAI requests, so clients do not change. Everything here is written from Anthropic's documentation. It is **not yet verified against the live API**.
+
+- **Tools.** Tool calls work with and without streaming, including several at once. Current models cannot be forced to call one, so a `tool_choice` of `required` or a function name is refused. For a model that can, such as Claude Haiku 5.5, set `forced_tool_choice: allow` in `paramSupport`.
+- **Thinking.** Claude's reasoning is not shown as text. If an answer has some, the message also has a field `anthropic_content`, which comes with the last chunk when streaming. Send the message back as you got it and Claude can go on from its own reasoning. Without the field everything still works, but Claude has to think again.
+- **Instructions.** `system` and `developer` messages at the beginning become Claude's system prompt. Later ones stay in the conversation, at the end of the user's turn. Models before Claude Opus 4.8, and Claude Sonnet 5, only take instructions at the beginning, so they get them there.
+- **Structured output.** `response_format` works with `json_schema`. The older `json_object` is refused.
+- **Effort.** `reasoning_effort` becomes Claude's effort. `none` and `minimal` become `low`, which is the lowest one.
+- **Length.** Claude needs a limit for every answer. Without `max_completion_tokens` or `max_tokens` it is the deployment's `maxOutputTokens`.
+- **Caching.** `cache_control` on a content part or a tool is passed on.
+- **Not sent:** the `name` of a participant and the `detail` of an image, which Claude has no place for.
+
+Requests use version `2026-10-21` of Anthropic's API. `settings.apiVersion` on the provider changes that.
 
 ### Parameters that a model does not take
 
