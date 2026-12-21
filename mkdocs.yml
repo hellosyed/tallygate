@@ -48,3 +48,4 @@ nav:
       - adr/0003-upstream-http-client.md
       - adr/0004-python-and-base-image.md
       - adr/0005-documentation-generator.md
+      - adr/0006-money-and-rounding.md

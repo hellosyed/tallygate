@@ -87,7 +87,7 @@ Checking a budget and then spending is a race. TallyGate reserves first:
 
 Redis holds the live counters. Postgres holds the settled ledger, which can rebuild them. If Redis is unavailable, each budget and rate limit follows its own setting: keep serving with approximate local limits, or block.
 
-Money is stored as integer micro-dollars and prices as micro-dollars per million tokens. Costs are summed exactly and rounded up once per provider attempt.
+Money is stored as integer micro-dollars and prices as micro-dollars per million tokens. Costs are summed exactly and rounded up once per provider attempt, as [ADR 0006](adr/0006-money-and-rounding.md) explains.
 
 ## Usage pipeline
 

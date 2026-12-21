@@ -13,6 +13,7 @@ members = ["packages/*"]
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.177.1",
     "import-linter>=2.18",
     "mypy>=2.5.0",
     "pip-audit>=2.10.1",
@@ -99,7 +100,7 @@ mypy_path = [
     "$MYPY_CONFIG_FILE_DIR/packages/telemetry/src",
     "$MYPY_CONFIG_FILE_DIR/packages/testing/src",
 ]
-files = ["packages/*/src", "tests"]
+files = ["packages/*/src", "packages/*/tests", "tests"]
 disallow_any_explicit = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
