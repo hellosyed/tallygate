@@ -51,3 +51,8 @@ infra-down:
 # Stop the local infrastructure and delete its data.
 infra-reset:
     {{ compose }} down --volumes
+
+# Check locked dependencies for known vulnerabilities.
+audit:
+    uv export --quiet --all-packages --all-groups --no-emit-workspace --format requirements-txt --output-file .audit.txt
+    uv run pip-audit --requirement .audit.txt --disable-pip --require-hashes; status=$?; rm -f .audit.txt; exit $status
