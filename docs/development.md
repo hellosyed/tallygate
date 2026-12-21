@@ -46,6 +46,16 @@ Every port is bound to loopback, because these logins are only suitable for a lo
 | `just docs` | A strict build of this site | Nothing |
 | `just audit` | A check of locked dependencies for known vulnerabilities | Network |
 
+## Generated pages
+
+The [config document reference](reference/config-documents.md) and its JSON Schemas are written by a script from the models in `packages/config`. After changing those, run:
+
+```bash
+just docs-generate
+```
+
+A unit test fails if the committed files are out of date.
+
 ## If Docker commands hang
 
 If `~/.docker/config.json` contains `"credsStore": "desktop"` and Docker Desktop is not running, every image pull waits forever. Start Docker Desktop, or point this project at a configuration without that line by creating a `.env` file in the repository root:

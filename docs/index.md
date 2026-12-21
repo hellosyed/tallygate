@@ -8,5 +8,6 @@ TallyGate is a self-hosted gateway for LLM traffic. Applications talk to it with
 ## Where to go next
 
 - [Architecture](architecture.md): how the pieces fit together, and why.
+- [Config documents](reference/config-documents.md): the format for everything an operator sets up.
 - [Decisions](adr/index.md): the choices that shaped it, one short record each.
 - [Development](development.md): set up a working copy and run the checks.

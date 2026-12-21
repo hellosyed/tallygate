@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "HeaderName": {
+      "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$",
+      "type": "string"
+    },
+    "HeaderValue": {
+      "pattern": "^[\\x20-\\x7e]*$",
+      "type": "string"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "ProviderSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "organization": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sent to OpenAI as the `OpenAI-Organization` header."
+        },
+        "apiVersion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sent to Anthropic as the `anthropic-version` header."
+        },
+        "extraHeaders": {
+          "additionalProperties": {
+            "$ref": "#/$defs/HeaderValue"
+          },
+          "default": {},
+          "description": "Added to every request. Headers that carry credentials are refused.",
+          "propertyNames": {
+            "$ref": "#/$defs/HeaderName"
+          },
+          "type": "object"
+        }
+      },
+      "title": "ProviderSettings",
+      "type": "object"
+    },
+    "ProviderSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The adapter to use: `openai`, `anthropic`, `openai_compatible`, `fake`, or the name of one\nthat an installed package adds.",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "baseUrl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where to send requests. Required for `openai_compatible`; others know their own."
+        },
+        "credential": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a Credential. Leave it out for servers that need none."
+        },
+        "settings": {
+          "$ref": "#/$defs/ProviderSettings",
+          "default": {
+            "organization": null,
+            "apiVersion": null,
+            "extraHeaders": {}
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ProviderSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "An account with a model provider, or a model server of your own.",
+  "properties": {
+    "apiVersion": {
+      "const": "tallygate.dev/v1alpha1",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Provider",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/ProviderSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Provider",
+  "type": "object"
+}

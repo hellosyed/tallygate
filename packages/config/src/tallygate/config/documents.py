@@ -153,8 +153,7 @@ class DeploymentSpec(ConfigModel):
     capabilities: Annotated[list[Capability], Field(min_length=1), NoDuplicates()]
     """What the model can do. Requests that need more are not sent to it."""
     context_window: PositiveInt | None = None
-    """The most tokens a request and its answer can have together. If the provider charges more
-    above some length, setting this to that length keeps recorded costs right."""
+    """The most tokens a request and its answer can have together."""
     max_output_tokens: PositiveInt | None = None
     """The most tokens an answer can have. Required for `chat`, because budgets reserve this much
     when a caller sets no limit."""

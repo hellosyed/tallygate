@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "Unique among documents of the same kind."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Name": {
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "type": "string"
+    },
+    "OnStoreFailure": {
+      "enum": [
+        "fail_open",
+        "fail_closed"
+      ],
+      "type": "string"
+    },
+    "RateLimitSpec": {
+      "additionalProperties": false,
+      "description": "Set at least one of the four limits.",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/Scope",
+          "description": "What shares the limit."
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Count only requests to this route."
+        },
+        "requestsPerMinute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "inputTokensPerMinute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "outputTokensPerMinute": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "maxConcurrent": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most requests in progress at the same time."
+        },
+        "onStoreFailure": {
+          "$ref": "#/$defs/OnStoreFailure",
+          "default": "fail_open",
+          "description": "When Redis is unavailable: `fail_open` applies approximate local limits, `fail_closed`\nrefuses requests."
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "title": "RateLimitSpec",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "description": "What something applies to. Set exactly one field.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "org": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`true` for the whole organisation."
+        },
+        "team": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a team."
+        },
+        "project": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a project."
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name of a route."
+        },
+        "key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9]{8}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The public prefix of a gateway key: the 8 characters after `tg-live-`."
+        }
+      },
+      "title": "Scope",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "How fast something can send requests.",
+  "properties": {
+    "apiVersion": {
+      "const": "tallygate.dev/v1alpha1",
+      "type": "string"
+    },
+    "kind": {
+      "const": "RateLimit",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/RateLimitSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "RateLimit",
+  "type": "object"
+}

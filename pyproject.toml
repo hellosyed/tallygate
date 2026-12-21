@@ -15,6 +15,7 @@ members = ["packages/*"]
 dev = [
     "hypothesis>=6.177.1",
     "import-linter>=2.18",
+    "jsonschema>=4.26.0",
     "mypy>=2.5.0",
     "pip-audit>=2.10.1",
     "pytest>=9.2.0",
@@ -22,6 +23,7 @@ dev = [
     "pyyaml>=6.0.5",
     "ruff>=0.17.8",
     "testcontainers>=4.15.0",
+    "types-jsonschema>=4.26.0.20261220",
     "types-pyyaml>=6.0.12.20261220",
 ]
 docs = [
@@ -81,6 +83,7 @@ runtime-evaluated-base-classes = [
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["PLR2004", "S101"]
 "tests/**" = ["PLR2004", "S101"]
+"scripts/**" = ["S101"]
 # Pydantic copies mutable defaults, but ruff only knows direct subclasses of BaseModel.
 "packages/config/src/tallygate/config/documents.py" = ["RUF012"]
 
@@ -111,7 +114,7 @@ mypy_path = [
     "$MYPY_CONFIG_FILE_DIR/packages/telemetry/src",
     "$MYPY_CONFIG_FILE_DIR/packages/testing/src",
 ]
-files = ["packages/*/src", "packages/*/tests", "tests"]
+files = ["packages/*/src", "packages/*/tests", "scripts", "tests"]
 disallow_any_explicit = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]

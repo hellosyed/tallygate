@@ -15,3 +15,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Error classes, typed exceptions and OpenAI-shaped error replies.
 - Models for OpenAI chat completions, stream chunks, embeddings and model lists, which keep fields they do not know.
 - Schemas for every kind of config document, with an example organisation in `examples/config/`.
+- Generated reference and JSON Schema for config documents.

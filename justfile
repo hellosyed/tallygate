@@ -41,6 +41,10 @@ test-integration *args:
 docs:
     uv run --group docs mkdocs build --strict --quiet
 
+# Regenerate the reference pages from the code.
+docs-generate:
+    uv run python scripts/generate_reference.py
+
 # Serve the documentation with live reload.
 docs-serve:
     uv run --group docs mkdocs serve
