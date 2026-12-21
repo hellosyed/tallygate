@@ -18,3 +18,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Generated reference and JSON Schema for config documents.
 - Fake provider in the OpenAI and Anthropic formats, with scripted latency, failures and broken streams: `tallygate fake-provider`.
 - Reader and writer for server-sent events.
+- HTTP client for providers, which checks every address at the moment it connects and enforces four timeouts.

@@ -117,7 +117,7 @@ The gateway holds every provider key and sees every prompt. The design assumes a
 - **Provider credentials** use envelope encryption. The outer key stays outside Postgres. The admin API accepts credentials but never returns them.
 - **Prompts are not logged** unless a project opts in, with redaction and a retention limit.
 - **Every database query** goes through a layer that requires an organisation id.
-- **Upstream URLs** are checked when saved and again when connecting, so a changed DNS answer cannot reach internal addresses.
+- **Upstream URLs** are checked when saved and again when connecting, so a changed DNS answer cannot reach internal addresses. Cloud metadata addresses are always refused.
 - **The audit log** is insert-only, enforced by the database.
 
 To report a vulnerability, see the [security policy](https://github.com/syedshariq-a/tallygate/blob/main/SECURITY.md).

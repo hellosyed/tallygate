@@ -25,6 +25,7 @@ dev = [
     "pyyaml>=6.0.5",
     "ruff>=0.17.8",
     "testcontainers>=4.15.0",
+    "trustme>=1.2.1",
     "types-jsonschema>=4.26.0.20261220",
     "types-pyyaml>=6.0.12.20261220",
 ]
