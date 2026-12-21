@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "source": "openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb, POST /chat/completions, example \"Image input\"",
+  "model": "ChatCompletionRequest",
+  "body": {
+    "model": "gpt-6.1-terra",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is in this image?"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/dd/Gfp-wisconsin-madison-the-nature-boardwalk.jpg/2560px-Gfp-wisconsin-madison-the-nature-boardwalk.jpg"
+            }
+          }
+        ]
+      }
+    ],
+    "max_completion_tokens": 300
+  }
+}

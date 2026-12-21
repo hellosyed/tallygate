@@ -1,0 +1,19 @@
+{
+  "synthetic": true,
+  "source": "openai/openai-openapi@84a02f9accbb47ea4a377d271406f0e571c64bcb, POST /chat/completions, example \"Streaming\"",
+  "model": "ChatCompletionRequest",
+  "body": {
+    "model": "gpt-6.2-sol",
+    "messages": [
+      {
+        "role": "developer",
+        "content": "You are a helpful assistant."
+      },
+      {
+        "role": "user",
+        "content": "Hello!"
+      }
+    ],
+    "stream": true
+  }
+}

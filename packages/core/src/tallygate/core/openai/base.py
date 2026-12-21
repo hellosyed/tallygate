@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue
 
 
 class WireModel(BaseModel):
@@ -18,7 +18,15 @@ class WireModel(BaseModel):
     So a field that must always be sent has no default, even when only one value is possible.
     """
 
-    model_config = ConfigDict(extra="allow", frozen=True, strict=True, allow_inf_nan=False)
+    model_config = ConfigDict(
+        extra="allow",
+        frozen=True,
+        strict=True,
+        allow_inf_nan=False,
+        # NaN is not JSON, but some clients send it. In an unknown field it goes on as it came,
+        # for the provider to refuse. The default would quietly turn it into null.
+        ser_json_inf_nan="constants",
+    )
 
     __pydantic_extra__: dict[str, JsonValue] = Field(init=False)
 
@@ -26,3 +34,20 @@ class WireModel(BaseModel):
 def to_json(model: WireModel) -> bytes:
     """Encode a model for the wire. The only correct way to serialise a `WireModel`."""
     return model.model_dump_json(by_alias=True, exclude_unset=True).encode()
+
+
+type Number = int | float
+"""A JSON number that is written back the way it came: `1` stays `1`, not `1.0`."""
+
+
+def kind_or_other(*known: str) -> Discriminator:
+    """Pick a union member by the `type` field, or the one tagged `other` if it is unknown.
+
+    A known type with a wrong shape is still an error, because the choice is made first.
+    """
+
+    def tag(value: object) -> str:
+        kind = value.get("type") if isinstance(value, dict) else getattr(value, "type", None)
+        return kind if isinstance(kind, str) and kind in known else "other"
+
+    return Discriminator(tag)

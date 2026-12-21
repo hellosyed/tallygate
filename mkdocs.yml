@@ -49,3 +49,4 @@ nav:
       - adr/0004-python-and-base-image.md
       - adr/0005-documentation-generator.md
       - adr/0006-money-and-rounding.md
+      - adr/0007-wire-models.md

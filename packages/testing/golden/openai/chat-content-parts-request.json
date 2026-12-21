@@ -1,0 +1,50 @@
+{
+  "synthetic": true,
+  "source": "hand-written from the API reference",
+  "model": "ChatCompletionRequest",
+  "body": {
+    "model": "chat-default",
+    "messages": [
+      {
+        "role": "user",
+        "name": "ada",
+        "content": [
+          {
+            "type": "text",
+            "text": "Describe these.",
+            "prompt_cache_breakpoint": {
+              "mode": "explicit",
+              "ttl": "30m"
+            }
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,iVBORw0KGgo=",
+              "detail": "original"
+            }
+          },
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "UklGRg==",
+              "format": "wav"
+            }
+          },
+          {
+            "type": "file",
+            "file": {
+              "filename": "a.pdf",
+              "file_data": "JVBERi0="
+            }
+          }
+        ]
+      }
+    ],
+    "prompt_cache_options": {
+      "mode": "explicit",
+      "ttl": "30m"
+    },
+    "prompt_cache_key": "docs"
+  }
+}

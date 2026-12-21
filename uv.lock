@@ -1913,6 +1913,7 @@ name = "tallygate-testing"
 version = "0.1.0.dev0"
 source = { editable = "packages/testing" }
 dependencies = [
+    { name = "pydantic" },
     { name = "tallygate-core" },
     { name = "tallygate-providers" },
     { name = "tallygate-store" },
@@ -1920,6 +1921,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "tallygate-core", editable = "packages/core" },
     { name = "tallygate-providers", editable = "packages/providers" },
     { name = "tallygate-store", editable = "packages/store" },
