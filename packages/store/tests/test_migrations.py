@@ -77,6 +77,25 @@ async def add_audit_event(connection: AsyncConnection, org: uuid.UUID) -> None:
     )
 
 
+async def test_every_table_but_organizations_carries_the_organisation(engine: AsyncEngine) -> None:
+    def columns(sync: Connection) -> dict[str, dict[str, bool]]:
+        found = inspect(sync)
+        return {
+            table: {column["name"]: column["nullable"] for column in found.get_columns(table)}
+            for table in found.get_table_names()
+            if table != "alembic_version"
+        }
+
+    async with engine.connect() as connection:
+        found = await connection.run_sync(columns)
+    assert len(found) == len(schema.metadata.tables)
+    for table, nullable in found.items():
+        if table == "organizations":
+            assert schema.ORG_COLUMN not in nullable
+        else:
+            assert nullable.get(schema.ORG_COLUMN) is False, table
+
+
 @pytest.mark.parametrize(
     "change",
     [
