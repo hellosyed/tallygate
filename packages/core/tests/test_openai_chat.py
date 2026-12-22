@@ -192,6 +192,20 @@ class TestUsage:
         )
         assert usage.token_counts() == TokenCounts(cached_input=8, cache_write=8)
 
+    def test_audio_is_counted_apart_from_text(self) -> None:
+        usage = CompletionUsage.model_validate(
+            {
+                "prompt_tokens": 1_000,
+                "completion_tokens": 300,
+                "total_tokens": 1_300,
+                "prompt_tokens_details": {"cached_tokens": 100, "audio_tokens": 600},
+                "completion_tokens_details": {"audio_tokens": 200, "reasoning_tokens": 50},
+            }
+        )
+        assert usage.token_counts() == TokenCounts(
+            uncached_input=300, cached_input=100, audio_input=600, output=100, audio_output=200
+        )
+
 
 def test_responses_accept_values_added_later() -> None:
     body = {

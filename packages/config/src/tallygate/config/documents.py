@@ -7,7 +7,8 @@ under each field ends up in the generated reference, so it is written for operat
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal, Self
+from dataclasses import replace
+from typing import Annotated, Literal, Self, override
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -24,7 +25,7 @@ from pydantic import (
 
 from tallygate.config.types import ConfigModel, Name, NoDuplicates, Scope, SecretSource, Usd
 from tallygate.core.errors import ErrorClass
-from tallygate.core.money import Money, Pricing
+from tallygate.core.money import LongContext, Money, Pricing
 
 API_VERSION = "tallygate.dev/v1alpha1"
 
@@ -121,8 +122,8 @@ class Provider(Document[Literal["Provider"], ProviderSpec]):
 # Models
 
 
-class PricingSpec(ConfigModel):
-    """What a deployment charges, in US dollars. Write 0 if something is free."""
+class RatesSpec(ConfigModel):
+    """Prices in US dollars. Write 0 if something is free."""
 
     input_usd_per_million: Usd
     """Per million input tokens."""
@@ -132,8 +133,16 @@ class PricingSpec(ConfigModel):
     """Per million input tokens read from the provider's prompt cache. Without it, they cost the
     same as other input."""
     cache_write_usd_per_million: Usd | None = None
-    """Per million input tokens written to the provider's prompt cache. Without it, they cost the
-    same as other input, which is too low for providers that charge extra."""
+    """Per million input tokens written to the provider's prompt cache for its shortest
+    lifetime. Without it, they cost the same as other input, which is too low for providers
+    that charge extra."""
+    cache_write_long_usd_per_million: Usd | None = None
+    """Per million input tokens written to the prompt cache for a longer lifetime, such as one
+    hour. Without it, a request that writes them cannot be priced."""
+    audio_input_usd_per_million: Usd | None = None
+    """Per million audio input tokens. Without it, a request with audio cannot be priced."""
+    audio_output_usd_per_million: Usd | None = None
+    """Per million audio output tokens. Without it, a spoken answer cannot be priced."""
     request_usd: Annotated[Usd, Field(json_schema_extra={"default": "0"})] = Money(0)
     """A fixed fee for every request."""
 
@@ -143,8 +152,75 @@ class PricingSpec(ConfigModel):
             output_per_mtok=self.output_usd_per_million,
             cached_input_per_mtok=self.cached_input_usd_per_million,
             cache_write_per_mtok=self.cache_write_usd_per_million,
+            cache_write_long_per_mtok=self.cache_write_long_usd_per_million,
+            audio_input_per_mtok=self.audio_input_usd_per_million,
+            audio_output_per_mtok=self.audio_output_usd_per_million,
             per_request=self.request_usd,
         )
+
+
+class LongContextSpec(ConfigModel):
+    """Higher prices for the whole request once its input is longer than a threshold."""
+
+    above_input_tokens: PositiveInt
+    """The higher prices apply when the input is more than this many tokens. Cached tokens and
+    cache writes count. Write the number from the provider's price list: for "up to 272,000"
+    and for "over 272,000", write 272000."""
+    prices: RatesSpec | None = None
+    """The prices above the threshold. Leave them out if you know the provider charges more
+    but not how much: such requests then cannot be priced."""
+
+
+class ServiceTierSpec(RatesSpec):
+    long_context: LongContextSpec | None = None
+
+
+type ServiceTierName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]*$", max_length=63)]
+
+
+class PricingSpec(ServiceTierSpec):
+    """What a deployment charges, in US dollars. Write 0 if something is free.
+
+    Where these prices cannot tell what a request costs, the request cannot be priced. It is
+    never recorded as cheaper than it was.
+    """
+
+    service_tiers: dict[ServiceTierName, ServiceTierSpec] = {}
+    """Prices for the provider's other service tiers, such as `flex` or `priority`, by the name
+    it reports in its answers. Each replaces all of the prices above. Answers from a tier that
+    is not listed cannot be priced."""
+
+    @field_validator("service_tiers")
+    @classmethod
+    def _not_the_ordinary_tier(
+        cls, tiers: dict[str, ServiceTierSpec]
+    ) -> dict[str, ServiceTierSpec]:
+        if "default" in tiers:
+            raise ValueError("default is the ordinary tier; its prices are the ones above")
+        return tiers
+
+    @override
+    def to_pricing(self) -> Pricing:
+        return replace(
+            _with_long_context(self),
+            service_tiers={
+                name: _with_long_context(tier) for name, tier in self.service_tiers.items()
+            },
+        )
+
+
+def _with_long_context(spec: ServiceTierSpec) -> Pricing:
+    pricing = RatesSpec.to_pricing(spec)
+    if spec.long_context is None:
+        return pricing
+    above = spec.long_context.prices
+    return replace(
+        pricing,
+        long_context=LongContext(
+            above_input_tokens=spec.long_context.above_input_tokens,
+            pricing=None if above is None else above.to_pricing(),
+        ),
+    )
 
 
 type Capability = Literal["chat", "tools", "vision", "embeddings", "json_schema"]

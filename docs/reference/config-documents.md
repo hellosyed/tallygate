@@ -123,6 +123,18 @@ spec:
     outputUsdPerMillion: 8
     cachedInputUsdPerMillion: 0.2
     cacheWriteUsdPerMillion: 2.5
+    longContext:
+      aboveInputTokens: 200000
+      prices:
+        inputUsdPerMillion: 4
+        outputUsdPerMillion: 12
+        cachedInputUsdPerMillion: 0.4
+        cacheWriteUsdPerMillion: 5
+    serviceTiers:
+      flex:
+        inputUsdPerMillion: 1
+        outputUsdPerMillion: 4
+        cachedInputUsdPerMillion: 0.1
 ```
 
 | Field | Type | Default | Meaning |
@@ -133,12 +145,27 @@ spec:
 | `spec.contextWindow` | integer, 1 or more |  | The most tokens a request and its answer can have together. |
 | `spec.maxOutputTokens` | integer, 1 or more |  | The most tokens an answer can have. Required for `chat`, because budgets reserve this much when a caller sets no limit. |
 | `spec.paramSupport` | map of `allow`, `drop` or `reject` |  | What to do with request parameters, by name, where this model differs from what the provider's adapter expects. `allow` sends a parameter, `drop` leaves it out and says so in the response, and `reject` refuses the request. `forced_tool_choice` and `prefill` stand for making the model call a tool, and for a last message from the assistant to continue. |
-| `spec.pricing` | object | required | What a deployment charges, in US dollars. Write 0 if something is free. |
+| `spec.pricing` | object | required | What a deployment charges, in US dollars. Write 0 if something is free.  Where these prices cannot tell what a request costs, the request cannot be priced. It is never recorded as cheaper than it was. |
 | `spec.pricing.inputUsdPerMillion` | [US dollars](#us-dollars) | required | Per million input tokens. |
 | `spec.pricing.outputUsdPerMillion` | [US dollars](#us-dollars) | required | Per million output tokens, including reasoning. Write 0 for embeddings. |
 | `spec.pricing.cachedInputUsdPerMillion` | [US dollars](#us-dollars) |  | Per million input tokens read from the provider's prompt cache. Without it, they cost the same as other input. |
-| `spec.pricing.cacheWriteUsdPerMillion` | [US dollars](#us-dollars) |  | Per million input tokens written to the provider's prompt cache. Without it, they cost the same as other input, which is too low for providers that charge extra. |
+| `spec.pricing.cacheWriteUsdPerMillion` | [US dollars](#us-dollars) |  | Per million input tokens written to the provider's prompt cache for its shortest lifetime. Without it, they cost the same as other input, which is too low for providers that charge extra. |
+| `spec.pricing.cacheWriteLongUsdPerMillion` | [US dollars](#us-dollars) |  | Per million input tokens written to the prompt cache for a longer lifetime, such as one hour. Without it, a request that writes them cannot be priced. |
+| `spec.pricing.audioInputUsdPerMillion` | [US dollars](#us-dollars) |  | Per million audio input tokens. Without it, a request with audio cannot be priced. |
+| `spec.pricing.audioOutputUsdPerMillion` | [US dollars](#us-dollars) |  | Per million audio output tokens. Without it, a spoken answer cannot be priced. |
 | `spec.pricing.requestUsd` | [US dollars](#us-dollars) | `0` | A fixed fee for every request. |
+| `spec.pricing.longContext` | object |  | Higher prices for the whole request once its input is longer than a threshold. |
+| `spec.pricing.longContext.aboveInputTokens` | integer, 1 or more | required | The higher prices apply when the input is more than this many tokens. Cached tokens and cache writes count. Write the number from the provider's price list: for "up to 272,000" and for "over 272,000", write 272000. |
+| `spec.pricing.longContext.prices` | object |  | The prices above the threshold. Leave them out if you know the provider charges more but not how much: such requests then cannot be priced. |
+| `spec.pricing.longContext.prices.inputUsdPerMillion` | [US dollars](#us-dollars) | required | Per million input tokens. |
+| `spec.pricing.longContext.prices.outputUsdPerMillion` | [US dollars](#us-dollars) | required | Per million output tokens, including reasoning. Write 0 for embeddings. |
+| `spec.pricing.longContext.prices.cachedInputUsdPerMillion` | [US dollars](#us-dollars) |  | Per million input tokens read from the provider's prompt cache. Without it, they cost the same as other input. |
+| `spec.pricing.longContext.prices.cacheWriteUsdPerMillion` | [US dollars](#us-dollars) |  | Per million input tokens written to the provider's prompt cache for its shortest lifetime. Without it, they cost the same as other input, which is too low for providers that charge extra. |
+| `spec.pricing.longContext.prices.cacheWriteLongUsdPerMillion` | [US dollars](#us-dollars) |  | Per million input tokens written to the prompt cache for a longer lifetime, such as one hour. Without it, a request that writes them cannot be priced. |
+| `spec.pricing.longContext.prices.audioInputUsdPerMillion` | [US dollars](#us-dollars) |  | Per million audio input tokens. Without it, a request with audio cannot be priced. |
+| `spec.pricing.longContext.prices.audioOutputUsdPerMillion` | [US dollars](#us-dollars) |  | Per million audio output tokens. Without it, a spoken answer cannot be priced. |
+| `spec.pricing.longContext.prices.requestUsd` | [US dollars](#us-dollars) | `0` | A fixed fee for every request. |
+| `spec.pricing.serviceTiers` | map of anything |  | Prices for the provider's other service tiers, such as `flex` or `priority`, by the name it reports in its answers. Each replaces all of the prices above. Answers from a tier that is not listed cannot be priced. |
 | `spec.tags` | list of strings |  | Your own labels, such as a region. |
 | `spec.enabled` | boolean | `true` |  |
 

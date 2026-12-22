@@ -18,7 +18,7 @@ from tallygate.config.documents import (
     parse_document,
 )
 from tallygate.core.errors import ErrorClass
-from tallygate.core.money import Money, Pricing
+from tallygate.core.money import LongContext, Money, Pricing
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -206,6 +206,47 @@ REFUSED: dict[str, dict[str, JsonValue]] = {
     "alert above the limit": with_spec("Budget", alertAt=[101]),
     "same alert twice": with_spec("Budget", alertAt=[50, 50]),
     "number as a string": with_spec("RateLimit", requestsPerMinute="600"),
+    "service tier named default": with_spec(
+        "Deployment",
+        pricing={
+            "inputUsdPerMillion": 1,
+            "outputUsdPerMillion": 1,
+            "serviceTiers": {"default": {"inputUsdPerMillion": 1, "outputUsdPerMillion": 1}},
+        },
+    ),
+    "service tier inside a service tier": with_spec(
+        "Deployment",
+        pricing={
+            "inputUsdPerMillion": 1,
+            "outputUsdPerMillion": 1,
+            "serviceTiers": {
+                "flex": {"inputUsdPerMillion": 1, "outputUsdPerMillion": 1, "serviceTiers": {}}
+            },
+        },
+    ),
+    "threshold of zero": with_spec(
+        "Deployment",
+        pricing={
+            "inputUsdPerMillion": 1,
+            "outputUsdPerMillion": 1,
+            "longContext": {"aboveInputTokens": 0},
+        },
+    ),
+    "threshold inside a threshold": with_spec(
+        "Deployment",
+        pricing={
+            "inputUsdPerMillion": 1,
+            "outputUsdPerMillion": 1,
+            "longContext": {
+                "aboveInputTokens": 10,
+                "prices": {
+                    "inputUsdPerMillion": 2,
+                    "outputUsdPerMillion": 2,
+                    "longContext": {"aboveInputTokens": 20},
+                },
+            },
+        },
+    ),
     "unknown sink": with_spec("AlertSink", type="pager"),
     "sink with its address in the open": with_spec("AlertSink", urlFrom="https://example.com"),
     "email to nobody": {**example("AlertSink"), "spec": {"type": "email", "to": []}},
@@ -229,7 +270,40 @@ class TestMeaning:
             cached_input_per_mtok=Money(200_000),
             cache_write_per_mtok=Money(2_500_000),
             per_request=Money(0),
+            long_context=LongContext(
+                above_input_tokens=200_000,
+                pricing=Pricing(
+                    input_per_mtok=Money(4_000_000),
+                    output_per_mtok=Money(12_000_000),
+                    cached_input_per_mtok=Money(400_000),
+                    cache_write_per_mtok=Money(5_000_000),
+                ),
+            ),
+            service_tiers={
+                "flex": Pricing(
+                    input_per_mtok=Money(1_000_000),
+                    output_per_mtok=Money(4_000_000),
+                    cached_input_per_mtok=Money(100_000),
+                )
+            },
         )
+
+    def test_a_threshold_can_be_declared_without_its_prices(self) -> None:
+        raw = with_spec(
+            "Deployment",
+            pricing={
+                "inputUsdPerMillion": 1,
+                "outputUsdPerMillion": 5,
+                "audioInputUsdPerMillion": "32",
+                "longContext": {"aboveInputTokens": 100_000},
+            },
+        )
+        deployment = parse_document(raw)
+        assert isinstance(deployment, Deployment)
+        pricing = deployment.spec.pricing.to_pricing()
+        assert pricing.long_context == LongContext(above_input_tokens=100_000, pricing=None)
+        assert pricing.audio_input_per_mtok == Money(32_000_000)
+        assert pricing.cache_write_long_per_mtok is None
 
     def test_an_embeddings_deployment_needs_no_output_limit(self) -> None:
         raw = without("Deployment", "maxOutputTokens")

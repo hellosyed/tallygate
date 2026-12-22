@@ -254,6 +254,11 @@ class ChatCompletionRequest(WireModel):
 class PromptTokensDetails(WireModel):
     cached_tokens: NonNegativeInt | None = None
     cache_write_tokens: NonNegativeInt | None = None
+    audio_tokens: NonNegativeInt | None = None
+
+
+class CompletionTokensDetails(WireModel):
+    audio_tokens: NonNegativeInt | None = None
 
 
 class CompletionUsage(WireModel):
@@ -263,22 +268,29 @@ class CompletionUsage(WireModel):
     completion_tokens: NonNegativeInt
     total_tokens: NonNegativeInt
     prompt_tokens_details: PromptTokensDetails | None = None
+    completion_tokens_details: CompletionTokensDetails | None = None
 
     def token_counts(self) -> TokenCounts:
-        """Split the prompt into what is charged at each rate.
+        """Split the tokens into what is charged at each rate.
 
-        Cached and written tokens are both included in `prompt_tokens`. If a provider reports
-        more of them than the whole prompt, they are charged as reported: the money is already
-        spent, and an error here would lose the record of it.
+        Cached, written and audio tokens are all included in `prompt_tokens`, and audio output
+        in `completion_tokens`. If a provider reports more of them than the total, they are
+        charged as reported: the money is already spent, and an error here would lose the
+        record of it.
         """
-        details = self.prompt_tokens_details or PromptTokensDetails()
-        cached = details.cached_tokens or 0
-        written = details.cache_write_tokens or 0
+        prompt = self.prompt_tokens_details or PromptTokensDetails()
+        completion = self.completion_tokens_details or CompletionTokensDetails()
+        cached = prompt.cached_tokens or 0
+        written = prompt.cache_write_tokens or 0
+        audio_in = prompt.audio_tokens or 0
+        audio_out = completion.audio_tokens or 0
         return TokenCounts(
-            uncached_input=max(0, self.prompt_tokens - cached - written),
+            uncached_input=max(0, self.prompt_tokens - cached - written - audio_in),
             cached_input=cached,
             cache_write=written,
-            output=self.completion_tokens,
+            audio_input=audio_in,
+            output=max(0, self.completion_tokens - audio_out),
+            audio_output=audio_out,
         )
 
 

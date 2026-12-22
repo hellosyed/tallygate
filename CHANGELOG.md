@@ -36,3 +36,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Nightly check of the adapters against the real provider APIs: `just live`. It does nothing without keys.
 - Benchmark of the time added to each chunk of a stream, and of a bare proxy to compare with.
 - In streams from OpenAI and compatible servers, ordinary chunks after the first words are passed on without being validated. Chunks with usage, an error or the end of an answer are still read.
+- Deployment prices for long prompts, service tiers, long-lived cache writes and audio. A cost that these prices cannot tell is reported as unpriced, never as too low.

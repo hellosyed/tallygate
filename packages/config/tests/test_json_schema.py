@@ -34,6 +34,7 @@ ONLY_THE_MODELS_CATCH = {
     "rate limit with two routes",
     "rate limit without a limit",
     "route with a target twice",
+    "service tier named default",
     "time zone that is a path",
     "timeout longer than the total",
     "unknown time zone",
