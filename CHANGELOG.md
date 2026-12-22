@@ -38,3 +38,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - In streams from OpenAI and compatible servers, ordinary chunks after the first words are passed on without being validated. Chunks with usage, an error or the end of an answer are still read.
 - Deployment prices for long prompts, service tiers, long-lived cache writes and audio. A cost that these prices cannot tell is reported as unpriced, never as too low.
 - Postgres schema for every table of the first release, with migrations that ship in the `tallygate-store` package. The audit log is insert-only, enforced by the database.
+- Repositories that read and write one organisation's rows. A check on the database engine refuses any statement without that organisation's filter, before it reaches Postgres.
