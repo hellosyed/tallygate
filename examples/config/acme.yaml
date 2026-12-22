@@ -39,6 +39,18 @@ spec:
     outputUsdPerMillion: 8
     cachedInputUsdPerMillion: 0.2
     cacheWriteUsdPerMillion: 2.5
+    longContext:
+      aboveInputTokens: 200000
+      prices:
+        inputUsdPerMillion: 4
+        outputUsdPerMillion: 12
+        cachedInputUsdPerMillion: 0.4
+        cacheWriteUsdPerMillion: 5
+    serviceTiers:
+      flex:
+        inputUsdPerMillion: 1
+        outputUsdPerMillion: 4
+        cachedInputUsdPerMillion: 0.1
 ---
 apiVersion: tallygate.dev/v1alpha1
 kind: Deployment

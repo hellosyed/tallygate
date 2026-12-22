@@ -97,6 +97,34 @@
       "title": "DeploymentSpec",
       "type": "object"
     },
+    "LongContextSpec": {
+      "additionalProperties": false,
+      "description": "Higher prices for the whole request once its input is longer than a threshold.",
+      "properties": {
+        "aboveInputTokens": {
+          "description": "The higher prices apply when the input is more than this many tokens. Cached tokens and\ncache writes count. Write the number from the provider's price list: for \"up to 272,000\"\nand for \"over 272,000\", write 272000.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "prices": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RatesSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The prices above the threshold. Leave them out if you know the provider charges more\nbut not how much: such requests then cannot be priced."
+        }
+      },
+      "required": [
+        "aboveInputTokens"
+      ],
+      "title": "LongContextSpec",
+      "type": "object"
+    },
     "Metadata": {
       "additionalProperties": false,
       "properties": {
@@ -119,7 +147,7 @@
     },
     "PricingSpec": {
       "additionalProperties": false,
-      "description": "What a deployment charges, in US dollars. Write 0 if something is free.",
+      "description": "What a deployment charges, in US dollars. Write 0 if something is free.\n\nWhere these prices cannot tell what a request costs, the request cannot be priced. It is\nnever recorded as cheaper than it was.",
       "properties": {
         "inputUsdPerMillion": {
           "$ref": "#/$defs/Usd",
@@ -151,7 +179,150 @@
             }
           ],
           "default": null,
-          "description": "Per million input tokens written to the provider's prompt cache. Without it, they cost the\nsame as other input, which is too low for providers that charge extra."
+          "description": "Per million input tokens written to the provider's prompt cache for its shortest\nlifetime. Without it, they cost the same as other input, which is too low for providers\nthat charge extra."
+        },
+        "cacheWriteLongUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens written to the prompt cache for a longer lifetime, such as one\nhour. Without it, a request that writes them cannot be priced."
+        },
+        "audioInputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million audio input tokens. Without it, a request with audio cannot be priced."
+        },
+        "audioOutputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million audio output tokens. Without it, a spoken answer cannot be priced."
+        },
+        "requestUsd": {
+          "$ref": "#/$defs/Usd",
+          "default": "0",
+          "description": "A fixed fee for every request."
+        },
+        "longContext": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LongContextSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "serviceTiers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ServiceTierSpec"
+          },
+          "default": {},
+          "description": "Prices for the provider's other service tiers, such as `flex` or `priority`, by the name\nit reports in its answers. Each replaces all of the prices above. Answers from a tier that\nis not listed cannot be priced.",
+          "propertyNames": {
+            "$ref": "#/$defs/ServiceTierName"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "inputUsdPerMillion",
+        "outputUsdPerMillion"
+      ],
+      "title": "PricingSpec",
+      "type": "object"
+    },
+    "RatesSpec": {
+      "additionalProperties": false,
+      "description": "Prices in US dollars. Write 0 if something is free.",
+      "properties": {
+        "inputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million input tokens."
+        },
+        "outputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million output tokens, including reasoning. Write 0 for embeddings."
+        },
+        "cachedInputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens read from the provider's prompt cache. Without it, they cost the\nsame as other input."
+        },
+        "cacheWriteUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens written to the provider's prompt cache for its shortest\nlifetime. Without it, they cost the same as other input, which is too low for providers\nthat charge extra."
+        },
+        "cacheWriteLongUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens written to the prompt cache for a longer lifetime, such as one\nhour. Without it, a request that writes them cannot be priced."
+        },
+        "audioInputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million audio input tokens. Without it, a request with audio cannot be priced."
+        },
+        "audioOutputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million audio output tokens. Without it, a spoken answer cannot be priced."
         },
         "requestUsd": {
           "$ref": "#/$defs/Usd",
@@ -163,7 +334,107 @@
         "inputUsdPerMillion",
         "outputUsdPerMillion"
       ],
-      "title": "PricingSpec",
+      "title": "RatesSpec",
+      "type": "object"
+    },
+    "ServiceTierName": {
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "type": "string"
+    },
+    "ServiceTierSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "inputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million input tokens."
+        },
+        "outputUsdPerMillion": {
+          "$ref": "#/$defs/Usd",
+          "description": "Per million output tokens, including reasoning. Write 0 for embeddings."
+        },
+        "cachedInputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens read from the provider's prompt cache. Without it, they cost the\nsame as other input."
+        },
+        "cacheWriteUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens written to the provider's prompt cache for its shortest\nlifetime. Without it, they cost the same as other input, which is too low for providers\nthat charge extra."
+        },
+        "cacheWriteLongUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million input tokens written to the prompt cache for a longer lifetime, such as one\nhour. Without it, a request that writes them cannot be priced."
+        },
+        "audioInputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million audio input tokens. Without it, a request with audio cannot be priced."
+        },
+        "audioOutputUsdPerMillion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per million audio output tokens. Without it, a spoken answer cannot be priced."
+        },
+        "requestUsd": {
+          "$ref": "#/$defs/Usd",
+          "default": "0",
+          "description": "A fixed fee for every request."
+        },
+        "longContext": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LongContextSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "inputUsdPerMillion",
+        "outputUsdPerMillion"
+      ],
+      "title": "ServiceTierSpec",
       "type": "object"
     },
     "Usd": {
