@@ -15,5 +15,7 @@ Each record covers one decision: the situation, what was chosen, and what it cos
 | [0009](0009-parameter-support.md) | Parameters a model does not take are dropped with a notice, or rejected |
 | [0013](0013-worker-model.md) | One data plane process per pod |
 | [0015](0015-prices-that-depend-on-the-request.md) | Prices that depend on the request, and refusing what they cannot price |
+| [0016](0016-store-and-tenancy.md) | One organisation per installation, kept apart by a guard on every query |
+| [0017](0017-credential-encryption.md) | Provider credentials are encrypted with a key per credential |
 
 The missing numbers are reserved for decisions that are still to be made.

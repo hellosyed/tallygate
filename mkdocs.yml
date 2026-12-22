@@ -60,3 +60,5 @@ nav:
       - adr/0009-parameter-support.md
       - adr/0013-worker-model.md
       - adr/0015-prices-that-depend-on-the-request.md
+      - adr/0016-store-and-tenancy.md
+      - adr/0017-credential-encryption.md
