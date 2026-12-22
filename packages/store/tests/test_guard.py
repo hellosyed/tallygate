@@ -6,14 +6,16 @@ These run with the store's integration tests, where the store's coverage is meas
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import bindparam, delete, insert, or_, select, text, true, update
 from sqlalchemy.schema import CreateTable
 
+from tallygate import store
 from tallygate.store import schema
-from tallygate.store.guard import LOOKUPS, UnscopedStatementError, check
+from tallygate.store.guard import LOOKUP_OPTION, LOOKUPS, UnscopedStatementError, check
 
 if TYPE_CHECKING:
     from sqlalchemy.sql.elements import ColumnElement
@@ -122,3 +124,22 @@ def test_a_table_outside_the_store_is_refused() -> None:
     elsewhere = Table("elsewhere", MetaData(), Column("org_id", Integer))
     with pytest.raises(UnscopedStatementError, match="not a table of the store"):
         check(select(elsewhere).where(elsewhere.c.org_id == ORG), [{}], org=ORG)
+
+
+def test_each_lookup_has_one_function() -> None:
+    """A statement named as a lookup reads without a filter, so only `lookups.py` may name one."""
+    packages = Path(__file__).parents[2]
+    sources = sorted(packages.glob("*/src/**/*.py"))
+    searched = {path.relative_to(packages).parts[0] for path in sources}
+    assert searched == {path.parent.name for path in packages.glob("*/src")}
+    assert "store" in searched
+    allowed = {"guard.py", "lookups.py"}
+    words = [*LOOKUPS, "LOOKUP_OPTION", LOOKUP_OPTION]
+    for path in sources:
+        code = path.read_text()
+        if path.name not in allowed:
+            assert not [word for word in words if word in code], path
+    code = (Path(store.__file__).parent / "lookups.py").read_text()
+    for name in LOOKUPS:
+        assert code.count(f'"{name}"') == 1, name
+    assert code.count("LOOKUP_OPTION") == 2
