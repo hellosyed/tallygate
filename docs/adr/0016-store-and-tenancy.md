@@ -25,7 +25,7 @@ The control plane is also the only writer, and its tables are shaped once, in th
 
 ### Migrations
 
-- Alembic migrations ship inside the `tallygate-store` package and are written by hand, not generated. A test compares the database after all migrations with the table definitions in the code, so they cannot drift apart.
+- Alembic migrations ship inside the `tallygate-store` package. Alembic may draft one from the table definitions, but each is read and completed by hand: triggers, for one, are beyond what it can draft. A test compares the database after all migrations with the table definitions in the code, so they cannot drift apart. Alembic does not compare check constraints, so tests insert rows that break them.
 - Every migration must run up, down and up again.
 
 ### The organisation guard

@@ -56,7 +56,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - run: uv sync --all-packages
-      - run: just test-integration
+      # The store is tested only against real Postgres, so its coverage is measured here.
+      - run: just test-integration --cov=packages/store/src/tallygate/store
 
   e2e:
     name: End-to-end tests

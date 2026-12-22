@@ -93,6 +93,8 @@ runtime-evaluated-base-classes = [
 "tests/load/**" = ["T201"]
 # Pydantic copies mutable defaults, but ruff only knows direct subclasses of BaseModel.
 "packages/config/src/tallygate/config/documents.py" = ["RUF012"]
+# Migrations are drafted by Alembic, which writes long SQL strings.
+"packages/store/src/tallygate/store/migrations/versions/**" = ["E501"]
 
 [tool.mypy]
 strict = true
