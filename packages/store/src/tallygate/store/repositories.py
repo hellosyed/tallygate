@@ -1,0 +1,334 @@
+"""Reading and writing one organisation's rows.
+
+Every method filters on the organisation of its `OrgScope`, and the guard in
+`tallygate.store.guard` refuses any statement that does not. Transactions belong to the
+caller: open one on the engine, then make a scope on its connection.
+"""
+
+from __future__ import annotations
+
+from dataclasses import fields
+from typing import TYPE_CHECKING, ClassVar, Final
+
+from sqlalchemy import delete, func, insert, select, update
+
+from tallygate.store import records, schema
+from tallygate.store.guard import ORG_OPTION
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from uuid import UUID
+
+    from sqlalchemy import Executable, Result, RowMapping
+    from sqlalchemy.ext.asyncio import AsyncConnection
+    from sqlalchemy.sql.elements import ColumnElement
+
+    from tallygate.store.schema import StoreTable
+
+MAX_PAGE: Final = 500
+_SET_BY_THE_DATABASE: Final = frozenset({"created_at", "updated_at", "version", "at"})
+"""Columns the database fills in when a record leaves them out."""
+
+
+class NotFoundError(Exception):
+    """No row with that key in this organisation."""
+
+
+class VersionConflictError(Exception):
+    """The row has changed since the version the caller read."""
+
+
+class _Scoped:
+    def __init__(self, connection: AsyncConnection, org: UUID) -> None:
+        self._connection = connection
+        self._org = org
+
+    async def _execute(
+        self, statement: Executable, rows: Sequence[Mapping[str, object]] | None = None
+    ) -> Result[tuple[object, ...]]:
+        return await self._connection.execute(
+            statement, list(rows) if rows else None, execution_options={ORG_OPTION: self._org}
+        )
+
+    async def _rows(self, statement: Executable) -> list[RowMapping]:
+        return list((await self._execute(statement)).mappings())
+
+    def _in_org(self, table: StoreTable) -> ColumnElement[bool]:
+        return table.c[schema.ORG_COLUMN] == self._org
+
+    def _values(self, record: records.Record) -> dict[str, object]:
+        """A record as a row of this organisation, without what the database fills in."""
+        values = {
+            item.name: getattr(record, item.name)
+            for item in fields(record)
+            if not (item.name in _SET_BY_THE_DATABASE and getattr(record, item.name) is None)
+        }
+        return {**values, schema.ORG_COLUMN: self._org}
+
+    def _page(self, table: StoreTable, after: UUID | None, limit: int) -> list[ColumnElement[bool]]:
+        if not 0 < limit <= MAX_PAGE:
+            raise ValueError(f"limit must be between 1 and {MAX_PAGE}")
+        conditions = [self._in_org(table)]
+        if after is not None:
+            conditions.append(table.c.id > after)
+        return conditions
+
+
+def _check_changes(table: StoreTable, keys: Sequence[str], changes: Mapping[str, object]) -> None:
+    fixed = {*keys, schema.ORG_COLUMN, *_SET_BY_THE_DATABASE}
+    for name in changes:
+        if name in fixed or name not in table.c:
+            raise ValueError(f"{name} cannot be changed")
+
+
+class Repository[Record: records.Record](_Scoped):
+    """The rows of one table with an `id`, in one organisation."""
+
+    def __init__(
+        self, connection: AsyncConnection, org: UUID, table: StoreTable, record: type[Record]
+    ) -> None:
+        super().__init__(connection, org)
+        self._table = table
+        self._record = record
+
+    async def get(self, row_id: UUID) -> Record | None:
+        table = self._table
+        statement = select(table).where(self._in_org(table), table.c.id == row_id)
+        found = await self._rows(statement)
+        return self._record.from_row(found[0]) if found else None
+
+    async def list(
+        self, *, after: UUID | None = None, limit: int = 100, where: Mapping[str, object] = {}
+    ) -> list[Record]:
+        """In the order rows were made, which is the order of their ids. Pass the last id of
+        one page as `after` to read the next. `where` compares columns with values."""
+        table = self._table
+        conditions = self._page(table, after, limit)
+        conditions += [table.c[name] == value for name, value in where.items()]
+        statement = select(table).where(*conditions).order_by(table.c.id).limit(limit)
+        return [self._record.from_row(row) for row in await self._rows(statement)]
+
+    async def add(self, record: Record) -> Record:
+        """Insert the row and return it as stored, with what the database filled in."""
+        result = await self._execute(
+            insert(self._table).returning(self._table), [self._values(record)]
+        )
+        return self._record.from_row(result.mappings().one())
+
+    async def update(
+        self, row_id: UUID, changes: Mapping[str, object], *, expected_version: int | None = None
+    ) -> Record:
+        """Change some columns. With `expected_version`, only if nobody else changed it."""
+        table = self._table
+        _check_changes(table, ["id"], changes)
+        conditions = [self._in_org(table), table.c.id == row_id]
+        if expected_version is not None:
+            conditions.append(table.c.version == expected_version)
+        statement = (
+            update(table)
+            .where(*conditions)
+            .values(**changes, version=table.c.version + 1, updated_at=func.now())
+            .returning(table)
+        )
+        found = await self._rows(statement)
+        if not found:
+            raise await self._missing(row_id)
+        return self._record.from_row(found[0])
+
+    async def delete(self, row_id: UUID, *, expected_version: int | None = None) -> None:
+        table = self._table
+        conditions = [self._in_org(table), table.c.id == row_id]
+        if expected_version is not None:
+            conditions.append(table.c.version == expected_version)
+        if not await self._rows(delete(table).where(*conditions).returning(table.c.id)):
+            raise await self._missing(row_id)
+
+    async def _missing(self, row_id: UUID) -> Exception:
+        if await self.get(row_id) is None:
+            return NotFoundError(f"no {self._table.name} row {row_id}")
+        return VersionConflictError(f"{self._table.name} row {row_id} has changed")
+
+
+class Organizations(_Scoped):
+    """The organisation itself. Its own id is what the guard checks."""
+
+    async def get(self) -> records.Organization | None:
+        table = schema.organizations
+        found = await self._rows(select(table).where(table.c.id == self._org))
+        return records.Organization.from_row(found[0]) if found else None
+
+    async def add(self, organization: records.Organization) -> records.Organization:
+        """Create the organisation this scope serves."""
+        if organization.id != self._org:
+            raise ValueError("a scope can only create its own organisation")
+        values = self._values(organization)
+        del values[schema.ORG_COLUMN]
+        table = schema.organizations
+        result = await self._execute(insert(table).returning(table), [values])
+        return records.Organization.from_row(result.mappings().one())
+
+    async def update(
+        self, changes: Mapping[str, object], *, expected_version: int | None = None
+    ) -> records.Organization:
+        table = schema.organizations
+        _check_changes(table, ["id", "singleton"], changes)
+        conditions = [table.c.id == self._org]
+        if expected_version is not None:
+            conditions.append(table.c.version == expected_version)
+        statement = (
+            update(table)
+            .where(*conditions)
+            .values(**changes, version=table.c.version + 1, updated_at=func.now())
+            .returning(table)
+        )
+        found = await self._rows(statement)
+        if found:
+            return records.Organization.from_row(found[0])
+        if await self.get() is None:
+            raise NotFoundError("the organisation does not exist yet")
+        raise VersionConflictError("the organisation has changed")
+
+
+class Memberships(_Scoped):
+    """Who is in which team, with what role."""
+
+    def _key(self, team_id: UUID, user_id: UUID) -> list[ColumnElement[bool]]:
+        table = schema.memberships
+        return [self._in_org(table), table.c.team_id == team_id, table.c.user_id == user_id]
+
+    async def get(self, team_id: UUID, user_id: UUID) -> records.Membership | None:
+        found = await self._rows(select(schema.memberships).where(*self._key(team_id, user_id)))
+        return records.Membership.from_row(found[0]) if found else None
+
+    async def list(
+        self, *, team_id: UUID | None = None, user_id: UUID | None = None
+    ) -> list[records.Membership]:
+        table = schema.memberships
+        conditions = [self._in_org(table)]
+        if team_id is not None:
+            conditions.append(table.c.team_id == team_id)
+        if user_id is not None:
+            conditions.append(table.c.user_id == user_id)
+        statement = select(table).where(*conditions).order_by(table.c.team_id, table.c.user_id)
+        return [records.Membership.from_row(row) for row in await self._rows(statement)]
+
+    async def add(self, membership: records.Membership) -> records.Membership:
+        table = schema.memberships
+        result = await self._execute(insert(table).returning(table), [self._values(membership)])
+        return records.Membership.from_row(result.mappings().one())
+
+    async def set_role(
+        self, team_id: UUID, user_id: UUID, role: str, *, expected_version: int | None = None
+    ) -> records.Membership:
+        table = schema.memberships
+        conditions = self._key(team_id, user_id)
+        if expected_version is not None:
+            conditions.append(table.c.version == expected_version)
+        statement = (
+            update(table)
+            .where(*conditions)
+            .values(role=role, version=table.c.version + 1, updated_at=func.now())
+            .returning(table)
+        )
+        found = await self._rows(statement)
+        if found:
+            return records.Membership.from_row(found[0])
+        if await self.get(team_id, user_id) is None:
+            raise NotFoundError("no such membership")
+        raise VersionConflictError("the membership has changed")
+
+    async def remove(self, team_id: UUID, user_id: UUID) -> None:
+        table = schema.memberships
+        statement = delete(table).where(*self._key(team_id, user_id)).returning(table.c.team_id)
+        if not await self._rows(statement):
+            raise NotFoundError("no such membership")
+
+
+class _Children[Child: records.Record](_Scoped):
+    """Rows that only exist as a list inside a parent, and are replaced as a whole."""
+
+    table: ClassVar[StoreTable]
+    parent: ClassVar[str]
+    order: ClassVar[tuple[str, ...]]
+
+    def _child(self, row: RowMapping) -> Child:
+        raise NotImplementedError
+
+    async def list(self, parent_id: UUID) -> list[Child]:
+        table = self.table
+        statement = (
+            select(table)
+            .where(self._in_org(table), table.c[self.parent] == parent_id)
+            .order_by(*(table.c[name] for name in self.order))
+        )
+        return [self._child(row) for row in await self._rows(statement)]
+
+    async def replace(self, parent_id: UUID, children: Sequence[Child]) -> None:
+        """Make `children` the whole list. Each must belong to `parent_id`."""
+        table = self.table
+        rows = [self._values(child) for child in children]
+        if any(row[self.parent] != parent_id for row in rows):
+            raise ValueError(f"every row must have {self.parent} {parent_id}")
+        await self._execute(
+            delete(table).where(self._in_org(table), table.c[self.parent] == parent_id)
+        )
+        if rows:
+            await self._execute(insert(table), rows)
+
+
+class RouteTargets(_Children[records.RouteTarget]):
+    table = schema.route_targets
+    parent = "route_id"
+    order = ("position",)
+
+    def _child(self, row: RowMapping) -> records.RouteTarget:
+        return records.RouteTarget.from_row(row)
+
+
+class PolicyBindings(_Children[records.PolicyBinding]):
+    table = schema.policy_bindings
+    parent = "policy_id"
+    order = ("scope_type", "scope_id")
+
+    def _child(self, row: RowMapping) -> records.PolicyBinding:
+        return records.PolicyBinding.from_row(row)
+
+
+class AuditLog(_Scoped):
+    """Insert-only, here and in the database."""
+
+    async def add(self, event: records.AuditEvent) -> None:
+        await self._execute(insert(schema.audit_events), [self._values(event)])
+
+    async def list(
+        self, *, after: UUID | None = None, limit: int = 100
+    ) -> list[records.AuditEvent]:
+        table = schema.audit_events
+        statement = (
+            select(table).where(*self._page(table, after, limit)).order_by(table.c.id).limit(limit)
+        )
+        return [records.AuditEvent.from_row(row) for row in await self._rows(statement)]
+
+
+class OrgScope:
+    """One organisation's view of the store, on one connection."""
+
+    def __init__(self, connection: AsyncConnection, org: UUID) -> None:
+        self.org = org
+        self.organization = Organizations(connection, org)
+        self.users = Repository(connection, org, schema.users, records.User)
+        self.teams = Repository(connection, org, schema.teams, records.Team)
+        self.memberships = Memberships(connection, org)
+        self.projects = Repository(connection, org, schema.projects, records.Project)
+        self.api_keys = Repository(connection, org, schema.api_keys, records.ApiKey)
+        self.admin_tokens = Repository(connection, org, schema.admin_tokens, records.AdminToken)
+        self.credentials = Repository(connection, org, schema.credentials, records.Credential)
+        self.providers = Repository(connection, org, schema.providers, records.Provider)
+        self.deployments = Repository(connection, org, schema.deployments, records.Deployment)
+        self.routes = Repository(connection, org, schema.routes, records.Route)
+        self.route_targets = RouteTargets(connection, org)
+        self.policies = Repository(connection, org, schema.policies, records.Policy)
+        self.policy_bindings = PolicyBindings(connection, org)
+        self.rate_limits = Repository(connection, org, schema.rate_limits, records.RateLimit)
+        self.budgets = Repository(connection, org, schema.budgets, records.Budget)
+        self.audit_log = AuditLog(connection, org)

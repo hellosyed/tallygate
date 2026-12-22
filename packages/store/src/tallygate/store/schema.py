@@ -31,6 +31,14 @@ from sqlalchemy.dialects.postgresql import ARRAY, CIDR, INET, JSONB, UUID
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from sqlalchemy.sql.base import ReadOnlyColumnCollection
+    from sqlalchemy.sql.elements import KeyedColumnElement
+    from sqlalchemy.sql.selectable import FromClause
+
+    # SQLAlchemy 2.1 makes these generic, with `Any` as the default.
+    type StoreTable = Table[ReadOnlyColumnCollection[str, Column[object]]]
+    type Source = FromClause[ReadOnlyColumnCollection[str, KeyedColumnElement[object]]]
+
 metadata = MetaData(
     naming_convention={
         "pk": "pk_%(table_name)s",
@@ -125,6 +133,10 @@ def _on_store_failure() -> tuple[Column[object], CheckConstraint]:
         Column("on_store_failure", Text, nullable=False, server_default="fail_open"),
         CheckConstraint(_one_of("on_store_failure", ON_STORE_FAILURE), "on_store_failure"),
     )
+
+
+_NULLABLE_JSON = JSONB(none_as_null=True)
+"""Python's `None` is SQL `NULL` here, not the JSON value `null`."""
 
 
 def _text_array() -> ARRAY[str]:
@@ -335,7 +347,7 @@ deployments = Table(
     Column("price_audio_output_per_mtok", BigInteger),
     Column("price_per_request", BigInteger, nullable=False, server_default=text("0")),
     # The threshold and the prices above it, in micro-dollars, or null.
-    Column("price_long_context", JSONB),
+    Column("price_long_context", _NULLABLE_JSON),
     Column("price_service_tiers", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("tags", _text_array(), nullable=False, server_default=text("'{}'")),
     Column("enabled", Boolean, nullable=False, server_default=text("true")),
@@ -562,8 +574,8 @@ audit_events = Table(
     Column("action", Text, nullable=False),
     Column("target_type", Text, nullable=False),
     Column("target_id", Text),
-    Column("before", JSONB),
-    Column("after", JSONB),
+    Column("before", _NULLABLE_JSON),
+    Column("after", _NULLABLE_JSON),
     Column("ip", INET),
     Column("at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     # No reference to the actor: the record outlives users and tokens.
