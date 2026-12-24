@@ -69,7 +69,7 @@ class PolicyChange(ResourceChange[PolicySpec]):
     pass
 
 
-async def _route_of(store: OrgScope, row: records.Route) -> Route:
+async def route_of(store: OrgScope, row: records.Route) -> Route:
     targets = await store.route_targets.list(row.id)
     ids = {target.deployment_id for target in targets}
     deployments = await store.deployments.list(among={"id": ids}, limit=500)
@@ -126,7 +126,7 @@ async def list_routes(
     limit: Limit = DEFAULT_LIMIT,
 ) -> RoutePage:
     rows = await access.scope.routes.list(after=cursor, limit=limit)
-    items = [await _route_of(access.scope, row) for row in rows]
+    items = [await route_of(access.scope, row) for row in rows]
     return RoutePage(items=items, next_cursor=next_cursor(rows, limit, lambda row: row.id))
 
 
@@ -143,7 +143,7 @@ async def create_route(
         )
     )
     await _set_targets(access.scope, row.id, new.spec)
-    route = await _route_of(access.scope, row)
+    route = await route_of(access.scope, row)
     await access.record("create route", ("route", row.id), after=route.model_dump(mode="json"))
     tag(response, row.version)
     return route
@@ -155,7 +155,7 @@ async def get_route(
 ) -> Route:
     row = await found(access.scope.routes, route_id)
     tag(response, row.version)
-    return await _route_of(access.scope, row)
+    return await route_of(access.scope, row)
 
 
 @routes.put("/{route_id}")
@@ -167,13 +167,13 @@ async def update_route(
     if_match: IfMatch = None,
 ) -> Route:
     old = await found(access.scope.routes, route_id)
-    before = await _route_of(access.scope, old)
+    before = await route_of(access.scope, old)
     # The route first, so that a stale If-Match stops the change before its targets move.
     row = await access.scope.routes.update(
         route_id, _route_columns(change.spec), expected_version=expected_version(if_match)
     )
     await _set_targets(access.scope, route_id, change.spec)
-    after = await _route_of(access.scope, row)
+    after = await route_of(access.scope, row)
     await access.record(
         "update route",
         ("route", route_id),
@@ -190,7 +190,7 @@ async def delete_route(
 ) -> None:
     """Only a route without limits, budgets or policies that apply to it can be deleted."""
     old = await found(access.scope.routes, route_id)
-    before = await _route_of(access.scope, old)
+    before = await route_of(access.scope, old)
     await refuse_if_in_use(access.scope, "route", route_id)
     if await access.scope.rate_limits.list(where={"route_id": route_id}, limit=1):
         raise ApiError(409, "conflict", "rate limits still count requests to it")
@@ -198,7 +198,7 @@ async def delete_route(
     await access.record("delete route", ("route", route_id), before=before.model_dump(mode="json"))
 
 
-async def _policy_of(store: OrgScope, row: records.Policy) -> Policy:
+async def policy_of(store: OrgScope, row: records.Policy) -> Policy:
     bindings = await store.policy_bindings.list(row.id)
     scopes = await describe(store, [(b.scope_type, b.scope_id) for b in bindings])
     spec = PolicySpec.model_validate(
@@ -245,7 +245,7 @@ async def list_policies(
     limit: Limit = DEFAULT_LIMIT,
 ) -> PolicyPage:
     rows = await access.scope.policies.list(after=cursor, limit=limit)
-    items = [await _policy_of(access.scope, row) for row in rows]
+    items = [await policy_of(access.scope, row) for row in rows]
     return PolicyPage(items=items, next_cursor=next_cursor(rows, limit, lambda row: row.id))
 
 
@@ -262,7 +262,7 @@ async def create_policy(
         )
     )
     await _set_bindings(access, row.id, new.spec)
-    policy = await _policy_of(access.scope, row)
+    policy = await policy_of(access.scope, row)
     await access.record("create policy", ("policy", row.id), after=policy.model_dump(mode="json"))
     tag(response, row.version)
     return policy
@@ -274,7 +274,7 @@ async def get_policy(
 ) -> Policy:
     row = await found(access.scope.policies, policy_id)
     tag(response, row.version)
-    return await _policy_of(access.scope, row)
+    return await policy_of(access.scope, row)
 
 
 @policies.put("/{policy_id}")
@@ -286,12 +286,12 @@ async def update_policy(
     if_match: IfMatch = None,
 ) -> Policy:
     old = await found(access.scope.policies, policy_id)
-    before = await _policy_of(access.scope, old)
+    before = await policy_of(access.scope, old)
     row = await access.scope.policies.update(
         policy_id, _policy_columns(change.spec), expected_version=expected_version(if_match)
     )
     await _set_bindings(access, policy_id, change.spec)
-    after = await _policy_of(access.scope, row)
+    after = await policy_of(access.scope, row)
     await access.record(
         "update policy",
         ("policy", policy_id),
@@ -310,7 +310,7 @@ async def delete_policy(
 ) -> None:
     """Its bindings go with it."""
     old = await found(access.scope.policies, policy_id)
-    before = await _policy_of(access.scope, old)
+    before = await policy_of(access.scope, old)
     await access.scope.policies.delete(policy_id, expected_version=expected_version(if_match))
     await access.record(
         "delete policy", ("policy", policy_id), before=before.model_dump(mode="json")
