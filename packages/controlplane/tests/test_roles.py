@@ -8,7 +8,7 @@ does not use the code that enforces the rules.
 from __future__ import annotations
 
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 import pytest
@@ -70,6 +70,8 @@ class Call:
     path: Callable[[Cast], dict[str, str]] | None = None
     listing: bool = False
     """A list, which everyone signed in may read: it holds only what they can see."""
+    listed: Callable[[Cast], str] | None = None
+    """For a list, the id of an item of team A, which only those who may read it see."""
 
 
 @dataclass
@@ -151,7 +153,7 @@ CALLS: dict[tuple[str, str], Call] = {
     ("PATCH", f"{V1}/users/{{user_id}}"): Call(
         team=None, path=lambda cast: {"user_id": str(cast.loner.id)}, body=lambda _: {"name": "L"}
     ),
-    ("GET", f"{V1}/teams"): Call(team=None, listing=True),
+    ("GET", f"{V1}/teams"): Call(team=None, listing=True, listed=lambda cast: str(cast.team_a.id)),
     ("POST", f"{V1}/teams"): Call(team=None, body=lambda _: {"name": "new-team", "spec": {}}),
     ("GET", f"{V1}/teams/{{team_id}}"): Call(team="a", path=team_a),
     ("PUT", f"{V1}/teams/{{team_id}}"): Call(
@@ -169,7 +171,9 @@ CALLS: dict[tuple[str, str], Call] = {
     ("DELETE", f"{V1}/teams/{{team_id}}/members/{{user_id}}"): Call(
         team="a", path=lambda cast: team_a(cast) | {"user_id": str(cast.viewer_of_a.id)}
     ),
-    ("GET", f"{V1}/projects"): Call(team=None, listing=True),
+    ("GET", f"{V1}/projects"): Call(
+        team=None, listing=True, listed=lambda cast: str(cast.project.id)
+    ),
     ("POST", f"{V1}/projects"): Call(
         team="a", body=lambda _: {"name": "new-app", "spec": {"team": "search"}}
     ),
@@ -180,7 +184,7 @@ CALLS: dict[tuple[str, str], Call] = {
     ("DELETE", f"{V1}/projects/{{project_id}}"): Call(
         team="a", path=lambda cast: {"project_id": str(cast.spare_project.id)}
     ),
-    ("GET", f"{V1}/keys"): Call(team=None, listing=True),
+    ("GET", f"{V1}/keys"): Call(team=None, listing=True, listed=lambda cast: str(cast.key.id)),
     ("POST", f"{V1}/keys"): Call(
         team="a", body=lambda cast: {"projectId": str(cast.project.id), "name": "ci"}
     ),
@@ -470,6 +474,10 @@ async def test_the_matrix(
                 label = f"{method} {endpoint.path} as {who.label}: {answer.text}"
                 if status is None:
                     assert answer.status_code < 400, label
+                    if call.listed is not None:
+                        shown = call.listed(cast) in [item["id"] for item in answer.json()["items"]]
+                        may_read = expected(who, rule, replace(call, team="a", listing=False))
+                        assert shown == (may_read is None), label
                     events = await audit_count(connection, cast.world.org.id) - before
                     assert events == (1 if rule.action == "write" else 0), label
                 else:

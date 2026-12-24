@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
-from pydantic import Field, field_validator
+from pydantic import AwareDatetime, Field, field_validator
 
 from tallygate.config import tokens
 from tallygate.config.types import Name
@@ -84,7 +84,7 @@ class KeySettings(ApiModel):
     """Names of routes. Empty for every route."""
     ip_allowlist: Annotated[list[str], Field(max_length=100, default_factory=list[str])]
     """Addresses or networks, such as `10.0.0.0/8`. Empty for anywhere."""
-    expires_at: datetime | None = None
+    expires_at: AwareDatetime | None = None
 
     @field_validator("ip_allowlist")
     @classmethod
@@ -104,7 +104,7 @@ class KeyChange(ApiModel):
     scopes: Annotated[list[Scope], Field(min_length=1)] | None = None
     allowed_routes: Annotated[list[Name], Field(max_length=200)] | None = None
     ip_allowlist: Networks | None = None
-    expires_at: datetime | None = None
+    expires_at: AwareDatetime | None = None
 
     @field_validator("ip_allowlist")
     @classmethod
@@ -193,14 +193,15 @@ async def list_keys(
 ) -> KeyPage:
     """The keys you can see, of one project or of all."""
     visible = access.visible_teams()
-    among: dict[str, set[UUID]] = {}
     if project_id is not None:
         await visible_project(access, project_id)
-        among["project_id"] = {project_id}
+        rows = await access.scope.api_keys.list(
+            after=cursor, limit=limit, where={"project_id": project_id}
+        )
     elif visible is not None:
-        projects = await access.scope.projects.list(among={"team_id": visible}, limit=500)
-        among["project_id"] = {project.id for project in projects}
-    rows = await access.scope.api_keys.list(after=cursor, limit=limit, among=among)
+        rows = await access.scope.api_keys.in_teams(visible, after=cursor, limit=limit)
+    else:
+        rows = await access.scope.api_keys.list(after=cursor, limit=limit)
     items, next_cursor = paged(rows, limit, key_of, lambda row: row.id)
     return KeyPage(items=items, next_cursor=next_cursor)
 
@@ -298,17 +299,23 @@ async def rotate_key(
     rotation: Rotation,
     response: Response,
 ) -> IssuedKey:
-    """A new key with the same settings. The old one keeps working for the grace period."""
+    """A new key with the same settings, expiry included. The old one keeps working for the
+    grace period, or until it expires if that is sooner. Only an active key that has not been
+    rotated yet can be rotated."""
     old = await _visible_key(access, key_id)
-    if old.revoked_at is not None:
-        raise ApiError(409, "conflict", "a revoked key cannot be rotated")
+    if key_of(old).state != "active":
+        raise ApiError(409, "conflict", f"the key is {key_of(old).state}, so it cannot be rotated")
+    if await access.scope.api_keys.list(where={"rotated_from_id": key_id}, limit=1):
+        raise ApiError(409, "conflict", "the key has been rotated already; rotate its successor")
     grace = (
         services.settings.key_rotation
         if rotation.grace_hours is None
         else timedelta(hours=rotation.grace_hours)
     )
     ends = datetime.now(UTC) + grace
-    if old.expires_at is None or old.expires_at > ends:
+    if old.expires_at is not None and old.expires_at < ends:
+        ends = old.expires_at
+    else:
         await access.scope.api_keys.update(key_id, {"expires_at": ends})
     template = replace(old, rotated_from_id=old.id)
     row, issued = await _issue(access, services, template)

@@ -205,6 +205,38 @@ class Users(Repository[records.User]):
         if not await self._rows(statement):
             raise NotFoundError(f"no users row {user_id}")
 
+    async def in_team(self, team_id: UUID) -> list[records.User]:
+        """The team's members, in id order."""
+        users, memberships = schema.users, schema.memberships
+        members = select(memberships.c.user_id).where(
+            self._in_org(memberships), memberships.c.team_id == team_id
+        )
+        statement = (
+            select(users).where(self._in_org(users), users.c.id.in_(members)).order_by(users.c.id)
+        )
+        return [records.User.from_row(row) for row in await self._rows(statement)]
+
+
+class ApiKeys(Repository[records.ApiKey]):
+    def __init__(self, connection: AsyncConnection, org: UUID) -> None:
+        super().__init__(connection, org, schema.api_keys, records.ApiKey)
+
+    async def in_teams(
+        self, team_ids: Collection[UUID], *, after: UUID | None = None, limit: int = 100
+    ) -> list[records.ApiKey]:
+        """A page of the keys of these teams' projects."""
+        keys, projects = schema.api_keys, schema.projects
+        owned = select(projects.c.id).where(
+            self._in_org(projects), projects.c.team_id.in_(list(team_ids))
+        )
+        statement = (
+            select(keys)
+            .where(*self._page(keys, after, limit), keys.c.project_id.in_(owned))
+            .order_by(keys.c.id)
+            .limit(limit)
+        )
+        return [records.ApiKey.from_row(row) for row in await self._rows(statement)]
+
 
 class Sessions(_Scoped):
     """People signed in to the admin API."""
@@ -425,7 +457,7 @@ class OrgScope:
         self.teams = Repository(connection, org, schema.teams, records.Team)
         self.memberships = Memberships(connection, org)
         self.projects = Repository(connection, org, schema.projects, records.Project)
-        self.api_keys = Repository(connection, org, schema.api_keys, records.ApiKey)
+        self.api_keys = ApiKeys(connection, org)
         self.admin_tokens = Repository(connection, org, schema.admin_tokens, records.AdminToken)
         self.credentials = Repository(connection, org, schema.credentials, records.Credential)
         self.providers = Repository(connection, org, schema.providers, records.Provider)

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from tallygate.config.types import Name
 from tallygate.controlplane.errors import ApiError, not_found
 from tallygate.controlplane.models import ApiModel
+from tallygate.controlplane.roles import Access
 from tallygate.store import records
 from tallygate.store.repositories import Repository
 
@@ -101,3 +102,18 @@ async def found[Record: records.Record](repository: Repository[Record], row_id: 
     if row is None:
         raise not_found()
     return row
+
+
+async def team_named(access: Access, name: str) -> records.Team:
+    """The team called `name`, after checking the caller's role in it.
+
+    An unknown name answers 422 to an organisation admin, who can see every team. Anyone else
+    gets the 404 of a team they cannot see, so a name does not tell them whether it exists.
+    """
+    teams = await access.scope.teams.list(where={"name": name}, limit=1)
+    if not teams:
+        if access.caller.org_admin:
+            raise ApiError(422, "invalid_request", f"there is no team called {name!r}")
+        raise not_found()
+    access.check(teams[0].id)
+    return teams[0]
