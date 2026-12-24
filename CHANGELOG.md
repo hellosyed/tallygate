@@ -40,3 +40,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Postgres schema for every table of the first release, with migrations that ship in the `tallygate-store` package. The audit log is insert-only, enforced by the database.
 - Repositories that read and write one organisation's rows. A check on the database engine refuses any statement without that organisation's filter, before it reaches Postgres.
 - Envelope encryption for provider credentials: a data key per credential, wrapped by a key-encryption key from an environment variable or a file, with rotation that re-wraps data keys only.
+- Admin API sign-in: password sessions with CSRF tokens, admin tokens for automation, and accounts that lock after repeated wrong passwords.

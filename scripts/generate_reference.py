@@ -14,6 +14,7 @@ import yaml
 
 from tallygate.config.documents import KINDS
 from tallygate.config.schema import document_schema, json_schemas
+from tallygate.controlplane.settings import ControlplaneSettings
 from tallygate.dataplane.settings import DataplaneSettings
 
 if TYPE_CHECKING:
@@ -78,7 +79,10 @@ Processes read their settings from environment variables when they start. A miss
 value stops the process with a message that names the variable.
 """
 
-SETTINGS = {"Data plane": DataplaneSettings}
+SETTINGS: dict[str, type[BaseSettings]] = {
+    "Data plane": DataplaneSettings,
+    "Control plane": ControlplaneSettings,
+}
 
 # Shapes that many kinds use, with a title and an anchor. Tables link to them.
 COMMON = {
@@ -175,6 +179,11 @@ def as_schema(value: JsonValue) -> Schema:
     return value
 
 
+def as_list(value: JsonValue) -> list[JsonValue]:
+    assert isinstance(value, list)
+    return value
+
+
 def without(schema: Schema, key: str) -> Schema:
     return {name: value for name, value in schema.items() if name != key}
 
@@ -234,6 +243,15 @@ def kind_section(kind: str, schema: Schema, example: str) -> Iterator[str]:
         yield page.table(variant, "spec.") + "\n"
 
 
+def settings_type(field: Schema) -> str:
+    """`string`, or `string or nothing` for a setting that can be left unset."""
+    if "anyOf" not in field:
+        return str(field["type"])
+    options = [str(as_schema(option)["type"]) for option in as_list(field["anyOf"])]
+    named = [option for option in options if option != "null"]
+    return " or ".join(named) + (" or nothing" if "null" in options else "")
+
+
 def settings_section(title: str, settings: type[BaseSettings]) -> Iterator[str]:
     schema = settings.model_json_schema()
     prefix = settings.model_config.get("env_prefix", "")
@@ -242,7 +260,7 @@ def settings_section(title: str, settings: type[BaseSettings]) -> Iterator[str]:
     yield "| Variable | Type | Default | Meaning |\n| --- | --- | --- | --- |"
     for name, value in as_schema(schema["properties"]).items():
         field = as_schema(value)
-        kind = f"{field['type']}{number_range(field)}"
+        kind = f"{settings_type(field)}{number_range(field)}"
         default = code(field["default"]) if "default" in field else "required"
         text = str(field["description"]).replace("\n", " ")
         yield f"| `{prefix}{name.upper()}` | {kind} | {default} | {text} |"

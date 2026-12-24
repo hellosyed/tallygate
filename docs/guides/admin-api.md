@@ -1,0 +1,50 @@
+# Admin API
+
+The control plane serves the admin API at `/admin/v1`. The console and `tallyctl` use it, and so can your own scripts. Its OpenAPI description is at `/admin/v1/openapi.json`.
+
+Every answer that is not a success has the same shape:
+
+```json
+{"error": {"type": "not_found", "message": "no such resource"}}
+```
+
+## Signing in
+
+People sign in with their email address and password. The answer sets a session cookie and holds a CSRF token:
+
+```bash
+curl -c cookies -H 'content-type: application/json' \
+  -d '{"email": "ann@example.com", "password": "..."}' \
+  https://tallygate.example.com/admin/v1/auth/login
+```
+
+```json
+{"actorType": "user", "id": "...", "name": "Ann", "email": "ann@example.com",
+ "orgAdmin": true, "teams": [], "csrfToken": "..."}
+```
+
+- Requests that change something need the token in the `x-tallygate-csrf` header. `GET /admin/v1/auth/me` returns it again, for example after a page reload.
+- A session ends after 8 hours, after an hour without use, or with `POST /admin/v1/auth/logout`.
+- After 5 wrong passwords in a row, the account is locked for 15 minutes. The answer is the same for a wrong password, an unknown address and a locked account.
+
+The [settings reference](../reference/settings.md#control-plane) lists how to change these times.
+
+## Admin tokens
+
+Scripts and CI send an admin token instead of a cookie, and need no CSRF token:
+
+```bash
+curl -H "authorization: Bearer $TALLYGATE_ADMIN_TOKEN" \
+  https://tallygate.example.com/admin/v1/auth/me
+```
+
+## Secrets the control plane needs
+
+- **The pepper**: 32 random bytes in base64, in `TALLYGATE_PEPPER` or in the file named by `TALLYGATE_CONTROLPLANE_PEPPER_FILE`. Gateway keys, admin tokens and sessions are stored only as HMACs keyed with it, so it must not be in the database or its backups. Losing it signs everyone out and makes every key and token invalid.
+- **The key-encryption keys**: see [credential encryption](../adr/0017-credential-encryption.md). They go in `TALLYGATE_KEK` or the file named by `TALLYGATE_CONTROLPLANE_KEK_FILE`.
+
+One way to make a pepper:
+
+```bash
+python3 -c 'import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())'
+```

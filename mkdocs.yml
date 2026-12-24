@@ -43,6 +43,7 @@ nav:
   - Guides:
       - Run the gateway: guides/gateway.md
       - Fake provider: guides/fake-provider.md
+      - Admin API: guides/admin-api.md
   - Reference:
       - Config documents: reference/config-documents.md
       - Settings: reference/settings.md

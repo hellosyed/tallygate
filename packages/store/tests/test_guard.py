@@ -110,7 +110,12 @@ def test_a_connection_must_serve_an_organisation() -> None:
 
 
 def test_lookups_are_named_and_only_read() -> None:
-    assert {"user by email", "api key by prefix", "admin token by prefix"} == LOOKUPS
+    assert {
+        "user by email",
+        "api key by prefix",
+        "admin token by prefix",
+        "session by id",
+    } == LOOKUPS
     check(select(schema.users), [{}], lookup="user by email")
     with pytest.raises(UnscopedStatementError, match="not a known lookup"):
         check(select(schema.users), [{}], lookup="everything")
@@ -143,3 +148,14 @@ def test_each_lookup_has_one_function() -> None:
     for name in LOOKUPS:
         assert code.count(f'"{name}"') == 1, name
     assert code.count("LOOKUP_OPTION") == 2
+
+
+def test_savepoints_touch_no_table() -> None:
+    from sqlalchemy.sql.elements import (  # noqa: PLC0415
+        ReleaseSavepointClause,
+        RollbackToSavepointClause,
+        SavepointClause,
+    )
+
+    for clause in (SavepointClause, ReleaseSavepointClause, RollbackToSavepointClause):
+        check(clause("sa_savepoint_1"), [{}])

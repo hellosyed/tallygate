@@ -1,7 +1,8 @@
-"""One Postgres container for the whole run, and a new database for each test.
+"""Pytest fixtures for Postgres: one container for the whole run, a new database per test.
 
 The container runs the image that the compose stack pins. Each test gets a database copied
-from a migrated template, which takes milliseconds instead of a full migration.
+from a migrated template, which takes milliseconds instead of a full migration. The root
+`conftest.py` loads this module, so that every package shares the one container.
 """
 
 from __future__ import annotations
@@ -27,19 +28,15 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-COMPOSE_FILE = Path(__file__).parents[3] / "deploy/compose/docker-compose.yml"
+COMPOSE_FILE = Path(__file__).parents[5] / "deploy/compose/docker-compose.yml"
 TEMPLATE = "migrated"
 
 
 def pinned_postgres() -> str:
     images = re.findall(r"^ *image: (postgres:\S+)$", COMPOSE_FILE.read_text(), re.MULTILINE)
-    assert len(images) == 1, images
+    if len(images) != 1:
+        raise LookupError(f"expected one Postgres image in {COMPOSE_FILE}, found {images}")
     return str(images[0])
-
-
-@pytest.fixture(scope="session")
-def anyio_backend() -> str:
-    return "asyncio"  # asyncpg needs asyncio.
 
 
 @pytest.fixture(scope="session")

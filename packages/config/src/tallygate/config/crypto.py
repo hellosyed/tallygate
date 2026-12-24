@@ -13,15 +13,15 @@ import base64
 import binascii
 import hashlib
 import hmac
-import os
 import secrets
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import SecretStr
+
+from tallygate.config.types import UnreadableSecretError, read_secret
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -107,18 +107,10 @@ class Keyring:
     @classmethod
     def load(cls, source: SecretSource) -> Keyring:
         """Read the keys from an environment variable or a file."""
-        if source.env is not None:
-            text = os.environ.get(source.env, "")
-            place = f"environment variable {source.env}"
-        else:
-            path = Path(source.file or "")
-            place = f"file {path}"
-            try:
-                text = path.read_text()
-            except (OSError, UnicodeDecodeError):
-                raise KeyringError(f"cannot read {place}") from None
-        if not text.strip():
-            raise KeyringError(f"{place} is not set or empty")
+        try:
+            text = read_secret(source)
+        except UnreadableSecretError as error:
+            raise KeyringError(str(error)) from None
         return cls.parse(text)
 
     @property

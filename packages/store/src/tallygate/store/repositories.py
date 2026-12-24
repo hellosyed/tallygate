@@ -10,13 +10,14 @@ from __future__ import annotations
 from dataclasses import fields
 from typing import TYPE_CHECKING, ClassVar, Final
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import case, delete, func, insert, select, update
 
 from tallygate.store import records, schema
 from tallygate.store.guard import ORG_OPTION
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from datetime import timedelta
     from uuid import UUID
 
     from sqlalchemy import Executable, Result, RowMapping
@@ -26,7 +27,9 @@ if TYPE_CHECKING:
     from tallygate.store.schema import StoreTable
 
 MAX_PAGE: Final = 500
-_SET_BY_THE_DATABASE: Final = frozenset({"created_at", "updated_at", "version", "at"})
+_SET_BY_THE_DATABASE: Final = frozenset(
+    {"created_at", "updated_at", "version", "at", "last_seen_at"}
+)
 """Columns the database fills in when a record leaves them out."""
 
 
@@ -147,6 +150,100 @@ class Repository[Record: records.Record](_Scoped):
         if await self.get(row_id) is None:
             return NotFoundError(f"no {self._table.name} row {row_id}")
         return VersionConflictError(f"{self._table.name} row {row_id} has changed")
+
+
+class Users(Repository[records.User]):
+    """People, with what signing in needs on top."""
+
+    def __init__(self, connection: AsyncConnection, org: UUID) -> None:
+        super().__init__(connection, org, schema.users, records.User)
+
+    async def count_wrong_password(
+        self, user_id: UUID, *, lock_after: int, lock_for: timedelta
+    ) -> records.User:
+        """Count one wrong password, and lock the account at `lock_after` in a row.
+
+        The count goes up in SQL, so guesses sent at the same time are all counted.
+        """
+        table = schema.users
+        count = table.c.failed_logins + 1
+        statement = (
+            update(table)
+            .where(self._in_org(table), table.c.id == user_id)
+            .values(
+                failed_logins=count,
+                locked_until=case(
+                    (count >= lock_after, func.now() + lock_for), else_=table.c.locked_until
+                ),
+            )
+            .returning(table)
+        )
+        found = await self._rows(statement)
+        if not found:
+            raise NotFoundError(f"no users row {user_id}")
+        return records.User.from_row(found[0])
+
+    async def signed_in(self, user_id: UUID, *, password_hash: str | None = None) -> None:
+        """Forget wrong passwords after a good one. Optionally store a newer hash."""
+        table = schema.users
+        values: dict[str, object] = {"failed_logins": 0, "locked_until": None}
+        if password_hash is not None:
+            values["password_hash"] = password_hash
+        statement = (
+            update(table)
+            .where(self._in_org(table), table.c.id == user_id)
+            .values(**values)
+            .returning(table.c.id)
+        )
+        if not await self._rows(statement):
+            raise NotFoundError(f"no users row {user_id}")
+
+
+class Sessions(_Scoped):
+    """People signed in to the admin API."""
+
+    async def add(self, session: records.Session) -> records.Session:
+        table = schema.sessions
+        result = await self._execute(insert(table).returning(table), [self._values(session)])
+        return records.Session.from_row(result.mappings().one())
+
+    async def seen(self, session_id: UUID, *, idle: timedelta) -> records.Session | None:
+        """Mark the session used now, if it is still open. `None` if it has ended."""
+        table = schema.sessions
+        now = func.now()
+        statement = (
+            update(table)
+            .where(
+                self._in_org(table),
+                table.c.id == session_id,
+                table.c.ended_at.is_(None),
+                table.c.expires_at > now,
+                table.c.last_seen_at > now - idle,
+            )
+            .values(last_seen_at=now)
+            .returning(table)
+        )
+        found = await self._rows(statement)
+        return records.Session.from_row(found[0]) if found else None
+
+    async def end(self, session_id: UUID) -> None:
+        table = schema.sessions
+        statement = (
+            update(table)
+            .where(self._in_org(table), table.c.id == session_id, table.c.ended_at.is_(None))
+            .values(ended_at=func.now())
+        )
+        await self._execute(statement)
+
+    async def end_all(self, user_id: UUID) -> None:
+        """End every open session of a person, such as when their password changes."""
+        table = schema.sessions
+        statement = (
+            update(table)
+            .where(self._in_org(table), table.c.user_id == user_id, table.c.ended_at.is_(None))
+            .values(ended_at=func.now())
+        )
+        await self._execute(statement)
 
 
 class Organizations(_Scoped):
@@ -316,7 +413,8 @@ class OrgScope:
     def __init__(self, connection: AsyncConnection, org: UUID) -> None:
         self.org = org
         self.organization = Organizations(connection, org)
-        self.users = Repository(connection, org, schema.users, records.User)
+        self.users = Users(connection, org)
+        self.sessions = Sessions(connection, org)
         self.teams = Repository(connection, org, schema.teams, records.Team)
         self.memberships = Memberships(connection, org)
         self.projects = Repository(connection, org, schema.projects, records.Project)

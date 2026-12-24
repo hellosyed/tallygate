@@ -57,3 +57,13 @@ async def admin_token_by_prefix(
     if row is None:
         return None
     return records.org_of(row), records.AdminToken.from_row(row)
+
+
+async def session_by_id(
+    connection: AsyncConnection, session_id: UUID
+) -> tuple[UUID, records.Session] | None:
+    """The session's organisation and the session, to check a cookie."""
+    table = schema.sessions
+    statement = select(table).where(table.c.id == session_id)
+    row = await _one(connection, statement, "session by id")
+    return None if row is None else (records.org_of(row), records.Session.from_row(row))

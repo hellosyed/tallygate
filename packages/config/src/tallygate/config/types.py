@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 
 from pydantic import (
@@ -146,3 +148,24 @@ class Scope(ConfigModel):
         if sum(value is not None for value in named) != 1:
             raise ValueError("set exactly one of org, team, project, route and key")
         return self
+
+
+class UnreadableSecretError(ValueError):
+    """A secret source is unset, empty or cannot be read. The message holds no secret."""
+
+
+def read_secret(source: SecretSource) -> str:
+    """The text of a secret, from its environment variable or file."""
+    if source.env is not None:
+        text = os.environ.get(source.env, "")
+        place = f"environment variable {source.env}"
+    else:
+        path = Path(source.file or "")
+        place = f"file {path}"
+        try:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            raise UnreadableSecretError(f"cannot read {place}") from None
+    if not text.strip():
+        raise UnreadableSecretError(f"{place} is not set or empty")
+    return text
