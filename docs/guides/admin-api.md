@@ -29,6 +29,8 @@ Teams, projects and the other named resources look the same. Their `spec` is the
 | `/teams`, `/teams/{id}/members/{userId}` | Teams, and each member's role in them. |
 | `/projects` | Applications. Gateway keys belong to a project. |
 | `/keys` | Gateway keys: create, change, rotate and revoke. |
+| `/credentials` | Providers' API keys. Write-only. |
+| `/providers`, `/deployments` | Where requests go, and the models there with their prices. Everyone signed in can read them. |
 | `/admin-tokens` | Tokens for scripts to call this API. |
 | `/audit-events` | Every change, oldest first. |
 
@@ -80,6 +82,18 @@ The answer's `secret` is the whole key, `tg-live-` and then two random parts. **
 - `POST /keys/{id}/revoke` stops a key at once.
 
 Admin tokens work the same way, at `/admin-tokens`. Each has a role: `org_admin`, or a team role with the `team` it is in.
+
+## Provider credentials
+
+A provider's API key is a credential. Send it once; it is encrypted before it is stored, and no answer, error or audit event shows it again:
+
+```bash
+curl -H "authorization: Bearer $TALLYGATE_ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d "{\"name\": \"openai\", \"secret\": \"$OPENAI_API_KEY\"}" \
+  https://tallygate.example.com/admin/v1/credentials
+```
+
+A provider then names it, as in a config document: `{"name": "openai", "spec": {"type": "openai", "credential": "openai"}}`. To replace the key, `PATCH /credentials/{id}` with a new `secret`; a credential that a provider uses cannot be deleted.
 
 ## Secrets the control plane needs
 

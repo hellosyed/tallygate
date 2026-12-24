@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Literal
 
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
+from pydantic import SecretStr
 from sqlalchemy import func, select
 
-from tallygate.config import tokens
+from tallygate.config import crypto, tokens
 from tallygate.controlplane.context import CSRF_HEADER
 from tallygate.controlplane.roles import (
     CATALOGUE,
@@ -85,7 +86,20 @@ class Cast:
     viewer_of_a: records.User
     key: records.ApiKey
     token: records.AdminToken
+    catalogue: Catalogue
     callers: list[Who]
+
+
+@dataclass
+class Catalogue:
+    """A credential, a provider that uses it and a deployment there, with a spare of each."""
+
+    credential: records.Credential
+    spare_credential: records.Credential
+    provider: records.Provider
+    spare_provider: records.Provider
+    deployment: records.Deployment
+    spare_deployment: records.Deployment
 
 
 def team_a(cast: Cast) -> dict[str, str]:
@@ -102,6 +116,24 @@ def key(cast: Cast) -> dict[str, str]:
 
 def token(cast: Cast) -> dict[str, str]:
     return {"token_id": str(cast.token.id)}
+
+
+def one(name: str, field: str) -> Callable[[Cast], dict[str, str]]:
+    """The path parameter `name`, from the id of the catalogue's `field`."""
+    return lambda cast: {name: str(getattr(cast.catalogue, field).id)}
+
+
+DEPLOYMENT_SPEC = {
+    "provider": "main",
+    "upstreamModel": "small",
+    "capabilities": ["chat"],
+    "maxOutputTokens": 1000,
+    "pricing": {"inputUsdPerMillion": 1, "outputUsdPerMillion": 2},
+}
+
+
+def new_secret(_: Cast) -> dict[str, object]:
+    return {"secret": secrets.token_urlsafe(24)}
 
 
 V1 = "/admin/v1"
@@ -162,6 +194,53 @@ CALLS: dict[tuple[str, str], Call] = {
     ),
     ("GET", f"{V1}/admin-tokens/{{token_id}}"): Call(team=None, path=token),
     ("POST", f"{V1}/admin-tokens/{{token_id}}/revoke"): Call(team=None, path=token),
+    ("GET", f"{V1}/credentials"): Call(team=None),
+    ("POST", f"{V1}/credentials"): Call(
+        team=None, body=lambda cast: {"name": "new-credential"} | new_secret(cast)
+    ),
+    ("GET", f"{V1}/credentials/{{credential_id}}"): Call(
+        team=None, path=one("credential_id", "credential")
+    ),
+    ("PATCH", f"{V1}/credentials/{{credential_id}}"): Call(
+        team=None, path=one("credential_id", "credential"), body=new_secret
+    ),
+    ("DELETE", f"{V1}/credentials/{{credential_id}}"): Call(
+        team=None, path=one("credential_id", "spare_credential")
+    ),
+    ("GET", f"{V1}/providers"): Call(team=None),
+    ("POST", f"{V1}/providers"): Call(
+        team=None,
+        body=lambda _: {
+            "name": "new-provider",
+            "spec": {"type": "fake", "baseUrl": "http://fake.test", "credential": "main"},
+        },
+    ),
+    ("GET", f"{V1}/providers/{{provider_id}}"): Call(
+        team=None, path=one("provider_id", "provider")
+    ),
+    ("PUT", f"{V1}/providers/{{provider_id}}"): Call(
+        team=None,
+        path=one("provider_id", "provider"),
+        body=lambda _: {"spec": {"type": "fake", "baseUrl": "http://other.test"}},
+    ),
+    ("DELETE", f"{V1}/providers/{{provider_id}}"): Call(
+        team=None, path=one("provider_id", "spare_provider")
+    ),
+    ("GET", f"{V1}/deployments"): Call(team=None),
+    ("POST", f"{V1}/deployments"): Call(
+        team=None, body=lambda _: {"name": "new-model", "spec": DEPLOYMENT_SPEC}
+    ),
+    ("GET", f"{V1}/deployments/{{deployment_id}}"): Call(
+        team=None, path=one("deployment_id", "deployment")
+    ),
+    ("PUT", f"{V1}/deployments/{{deployment_id}}"): Call(
+        team=None,
+        path=one("deployment_id", "deployment"),
+        body=lambda _: {"spec": DEPLOYMENT_SPEC | {"upstreamModel": "large"}},
+    ),
+    ("DELETE", f"{V1}/deployments/{{deployment_id}}"): Call(
+        team=None, path=one("deployment_id", "spare_deployment")
+    ),
 }
 """One entry for every endpoint that has an `Allow` rule."""
 
@@ -263,6 +342,7 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
             secret_hmac=seed.services.pepper.digest("gateway key", issued_key.secret),
         )
     )
+    catalogue = await add_catalogue(seed, org)
     viewer_of_a = None
     callers.append(
         Who("user in no team", await sign_in(client, "loner@acme.example", loner_password))
@@ -299,7 +379,61 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
         viewer_of_a=viewer_of_a,
         key=app_key,
         token=target_token,
+        catalogue=catalogue,
         callers=callers,
+    )
+
+
+async def add_catalogue(seed: Seed, org: UUID) -> Catalogue:
+    scope, ids, keyring = seed.scope(org), seed.services.ids, seed.services.keyring
+    credentials = []
+    for name in ("main", "spare"):
+        credential_id = ids.new()
+        sealed = crypto.seal(
+            SecretStr(secrets.token_urlsafe(24)),
+            org_id=org,
+            credential_id=credential_id,
+            keyring=keyring,
+        )
+        credentials.append(
+            await scope.credentials.add(
+                records.Credential(
+                    id=credential_id,
+                    name=name,
+                    ciphertext=sealed.ciphertext,
+                    wrapped_dek=sealed.wrapped_dek,
+                    kek_id=sealed.kek_id,
+                )
+            )
+        )
+    providers = [
+        await scope.providers.add(
+            records.Provider(id=ids.new(), name=name, type="fake", credential_id=credential)
+        )
+        for name, credential in (("main", credentials[0].id), ("spare", None))
+    ]
+    deployments = [
+        await scope.deployments.add(
+            records.Deployment(
+                id=ids.new(),
+                name=name,
+                provider_id=providers[0].id,
+                upstream_model=name,
+                capabilities=["chat"],
+                max_output_tokens=1000,
+                price_input_per_mtok=1,
+                price_output_per_mtok=2,
+            )
+        )
+        for name in ("small", "spare")
+    ]
+    return Catalogue(
+        credential=credentials[0],
+        spare_credential=credentials[1],
+        provider=providers[0],
+        spare_provider=providers[1],
+        deployment=deployments[0],
+        spare_deployment=deployments[1],
     )
 
 

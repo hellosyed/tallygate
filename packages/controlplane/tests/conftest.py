@@ -20,7 +20,7 @@ from tallygate.config import tokens
 from tallygate.config.crypto import Keyring, generate_key
 from tallygate.config.tokens import Pepper, generate_pepper
 from tallygate.controlplane.app import create_app
-from tallygate.controlplane.context import Services
+from tallygate.controlplane.context import CSRF_HEADER, Services
 from tallygate.controlplane.settings import ControlplaneSettings
 from tallygate.store import records
 from tallygate.store.database import connect
@@ -156,3 +156,44 @@ async def world(seed: Seed) -> World:
     admin = await seed.user(org_id, "admin@acme.example", password=password, org_admin=True)
     team = await scope.teams.add(records.Team(id=seed.services.ids.new(), name="search"))
     return World(org=org, admin=admin, password=password, team=team)
+
+
+class Recorder:
+    """Every answer the client got, as text: status line, headers and body."""
+
+    def __init__(self) -> None:
+        self.answers: list[str] = []
+
+    async def __call__(self, response: httpx2.Response) -> None:
+        await response.aread()
+        headers = "\n".join(f"{name}: {value}" for name, value in response.headers.items())
+        self.answers.append(f"{response.status_code}\n{headers}\n{response.text}")
+
+    def count(self, secret: str) -> int:
+        return sum(answer.count(secret) for answer in self.answers)
+
+
+@pytest.fixture
+def recorder() -> Recorder:
+    return Recorder()
+
+
+@pytest.fixture
+async def recorded(app: FastAPI, recorder: Recorder) -> AsyncIterator[httpx2.AsyncClient]:
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app),
+        base_url=BASE_URL,
+        event_hooks={"response": [recorder]},
+    ) as opened:
+        yield opened
+
+
+@pytest.fixture
+async def signed_in_admin(recorded: httpx2.AsyncClient, world: World) -> dict[str, str]:
+    """Headers that send the org admin's session, through the recording client."""
+    answer = await recorded.post(
+        "/admin/v1/auth/login", json={"email": world.admin.email, "password": world.password}
+    )
+    cookie = answer.headers["set-cookie"].split(";")[0]
+    recorded.cookies.clear()
+    return {"cookie": cookie, CSRF_HEADER: answer.json()["csrfToken"]}
