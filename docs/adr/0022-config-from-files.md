@@ -17,7 +17,8 @@ The control plane loads the directory into the store, and builds snapshots from 
 
 - `TALLYGATE_CONTROLPLANE_CONFIG_DIR` turns file mode on. Every `.yaml` and `.yml` file under it is read, in order of path. Names that start with a dot are skipped, because Kubernetes mounts a ConfigMap through hidden `..data` directories.
 - A directory that is missing, or has no documents, is refused rather than loaded. A wrong path or a volume mounted late would otherwise delete the whole config.
-- Each file is read once. Its fingerprint and its documents come from the same bytes, so a ConfigMap swapped during a read cannot be half seen.
+- Links to files and directories are followed. A name ending in `.yaml` that is not a readable file, or a directory that cannot be read, stops the read: a document left out would be deleted.
+- The whole set of files is read twice, and the read is refused if the two differ, so files that are being replaced cannot be half seen. The next check tries again. The fingerprint and the documents come from the same bytes.
 - Each document is checked as the admin API checks it. A key twice in one mapping, or a kind and name twice in the directory, is refused, and the error names both places.
 - A Credential names where its secret is, `valueFrom: {env: ...}` or `{file: ...}`. The control plane reads it there when it loads the files. A trailing line break is dropped.
 - `AlertSink` documents are read and checked, and then skipped with a warning: nothing uses alert sinks yet.

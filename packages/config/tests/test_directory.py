@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tallygate.config import directory
 from tallygate.config.directory import ConfigFilesError, read_config_files
 from tallygate.config.documents import Credential, Team
 
@@ -204,3 +205,63 @@ def test_the_example_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     kinds = {placed.document.kind for placed in files.documents}
     assert {"Credential", "Provider", "Deployment", "Route", "Team", "Project"} <= kinds
     assert files.secrets["openai-key"].get_secret_value() == "sk-example"
+
+
+def test_linked_directories_are_followed(tmp_path: Path) -> None:
+    """A ConfigMap with nested paths links each directory to `..data`."""
+    data = tmp_path / "..2026_12_25"
+    write(data / "limits" / "teams.yaml", TEAM.format(name="search"))
+    (tmp_path / "..data").symlink_to(data.name)
+    (tmp_path / "limits").symlink_to(Path("..data") / "limits")
+    assert names(tmp_path) == ["search"]
+
+
+def test_a_link_back_up_is_refused(tmp_path: Path) -> None:
+    write(tmp_path / "teams.yaml", TEAM.format(name="search"))
+    (tmp_path / "loop").symlink_to(tmp_path)
+    with pytest.raises(ConfigFilesError, match="leads back"):
+        read_config_files(tmp_path)
+
+
+def test_a_dangling_link_is_refused_rather_than_skipped(tmp_path: Path) -> None:
+    """A document left out would be deleted from the store."""
+    write(tmp_path / "teams.yaml", TEAM.format(name="search"))
+    (tmp_path / "limits.yaml").symlink_to(tmp_path / "gone.yaml")
+    with pytest.raises(ConfigFilesError, match=r"limits\.yaml: it is not a file"):
+        read_config_files(tmp_path)
+
+
+def test_a_directory_that_cannot_be_read_is_refused(tmp_path: Path) -> None:
+    write(tmp_path / "teams.yaml", TEAM.format(name="search"))
+    locked = tmp_path / "limits"
+    write(locked / "budgets.yaml", TEAM.format(name="other"))
+    locked.chmod(0)
+    try:
+        with pytest.raises(ConfigFilesError, match="cannot read"):
+            read_config_files(tmp_path)
+    finally:
+        locked.chmod(0o700)
+
+
+def test_files_that_change_while_they_are_read_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A document moving from one file to another could otherwise be in neither."""
+    write(tmp_path / "teams.yaml", TEAM.format(name="search"))
+    reads = iter([[("teams.yaml", b"one")], [("teams.yaml", b"two")]])
+    monkeypatch.setattr(directory, "_read_all", lambda _: next(reads))
+    with pytest.raises(ConfigFilesError, match="changed while they were read"):
+        read_config_files(tmp_path)
+
+
+def test_a_yaml_error_names_the_place_without_quoting_the_file(tmp_path: Path) -> None:
+    write(tmp_path / "teams.yaml", "kind: Team\nsecretish: [sk-in-the-file\n")
+    with pytest.raises(ConfigFilesError, match=r"teams\.yaml: line \d+, column \d+: ") as error:
+        read_config_files(tmp_path)
+    assert "sk-in-the-file" not in str(error.value)
+
+
+def test_a_value_yaml_cannot_hold_is_named(tmp_path: Path) -> None:
+    write(tmp_path / "teams.yaml", TEAM.format(name="one") + "made: 2026-02-30\n")
+    with pytest.raises(ConfigFilesError, match=r"teams\.yaml: ValueError"):
+        read_config_files(tmp_path)
