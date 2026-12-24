@@ -3,7 +3,7 @@
 The gateway takes requests in the OpenAI format and sends them to a provider. This guide runs it on your machine against the [fake provider](fake-provider.md), so it needs no account and costs nothing.
 
 !!! warning "Not ready for real traffic"
-    There is no authentication: anyone who can reach the port can spend your provider's money. That is why it listens on `127.0.0.1` by default. Limits, budgets, retries and fallbacks are not built yet either.
+    With a YAML file there is no authentication: anyone who can reach the port can spend your provider's money. That is why it listens on `127.0.0.1` by default. With the [control plane](#config-from-the-control-plane) it checks gateway keys. Limits, budgets, retries and fallbacks are not built yet either way.
 
 `just dev` does the first two steps at once. By hand, start the fake provider in one terminal:
 
@@ -44,6 +44,9 @@ uv run tallygate dataplane
 - It keeps the last good snapshot in `TALLYGATE_DATAPLANE_SNAPSHOT_FILE`, and starts from it while the control plane is down. `/readyz` answers `200` once it has a snapshot from either place.
 - A route that cannot be set up, for example because its provider type is not installed, answers `503 route_unavailable`. The log says why. The other routes work.
 - Rate limits, budgets, policies and caches come with the snapshot, but are not applied yet. The log says so when they are loaded.
+- Every request needs a gateway key from the admin API, as `Authorization: Bearer tg-live-...`, which is what the OpenAI SDKs send for their API key. To check keys, the gateway needs the control plane's pepper, in `TALLYGATE_PEPPER` or `TALLYGATE_DATAPLANE_PEPPER_FILE`.
+- A key works only for its scopes (`chat`, `embeddings`, `models:read`), for its allowed routes if it has any, until it expires, and from the addresses in its allowlist if it has one. `/v1/models` lists only the routes the key may use.
+- Behind a proxy, set `TALLYGATE_DATAPLANE_TRUSTED_PROXIES` to the proxies' networks. Only then is `X-Forwarded-For` read to find the client's address, as the [admin API](admin-api.md) does. A key without an allowlist does not need it.
 - Versions only go up. If the store is restored from a backup, its versions can be lower than the ones gateways have kept: delete their snapshot files before they restart.
 
 ## What it serves

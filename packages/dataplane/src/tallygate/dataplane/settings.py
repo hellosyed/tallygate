@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import AnyHttpUrl, Field, PositiveInt, model_validator
+from pydantic import AnyHttpUrl, Field, IPvAnyNetwork, PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from tallygate.config.types import SecretSource
@@ -29,6 +29,13 @@ class DataplaneSettings(BaseSettings):
     internal_secret_file: Path | None = None
     """A file with the internal secrets that the control plane has, newest first. Without it,
     they are read from `TALLYGATE_INTERNAL_SECRET`."""
+    pepper_file: Path | None = None
+    """A file with the control plane's pepper, to check gateway keys. Without it, it is read
+    from `TALLYGATE_PEPPER`."""
+    trusted_proxies: list[IPvAnyNetwork] = []
+    """Proxies in front of the gateway, such as `10.0.0.0/8`. Only for a request from one of
+    these is `X-Forwarded-For` read to find the client's address, which keys with an address
+    allowlist are checked against. By default nobody is trusted."""
     kek_file: Path | None = None
     """A file with the key-encryption keys, newest first, to decrypt provider credentials.
     Without it, they are read from `TALLYGATE_KEK`."""
@@ -36,8 +43,8 @@ class DataplaneSettings(BaseSettings):
     """Temporary: a YAML file with the providers, deployments and routes to serve, read once at
     the start, instead of a control plane. Requests are not authenticated in this mode."""
     host: str = "127.0.0.1"
-    """The address to listen on. There is no authentication yet, so only this machine can connect
-    unless you change it."""
+    """The address to listen on. With a YAML file there is no authentication, so only this
+    machine can connect unless you change it."""
     port: PositiveInt = 8080
     """The port to listen on."""
     allow_private_upstreams: bool = False
@@ -59,6 +66,12 @@ class DataplaneSettings(BaseSettings):
         if self.internal_secret_file is not None:
             return SecretSource(file=str(self.internal_secret_file.absolute()))
         return SecretSource(env="TALLYGATE_INTERNAL_SECRET")
+
+    @property
+    def pepper(self) -> SecretSource:
+        if self.pepper_file is not None:
+            return SecretSource(file=str(self.pepper_file.absolute()))
+        return SecretSource(env="TALLYGATE_PEPPER")
 
     @property
     def kek(self) -> SecretSource:

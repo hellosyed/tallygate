@@ -14,12 +14,13 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
-from tallygate.config import crypto
+from tallygate.config import crypto, tokens
 from tallygate.config.signing import InternalSecrets, generate_internal_secret
 from tallygate.config.snapshot import Snapshot, SnapshotConfig, to_file
 from tallygate.core.clock import SystemClock
 from tallygate.core.errors import ModelNotFoundError, NotReadyError, RouteUnavailableError
 from tallygate.dataplane.app import Dataplane, _Holding
+from tallygate.dataplane.auth import Authenticator
 from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.dataplane.snapshots import SIGNATURE_HEADER, SnapshotSource
 from tallygate.providers.http import RawResponse, UpstreamClient, UpstreamRequest
@@ -35,6 +36,24 @@ pytestmark = pytest.mark.anyio
 ORG = uuid.UUID("01900000-0000-7000-8000-000000000001")
 CREDENTIAL = uuid.UUID("01900000-0000-7000-8000-000000000002")
 CLOCK = SystemClock()
+PEPPER = tokens.Pepper.parse(tokens.generate_pepper())
+AUTHENTICATOR = Authenticator(PEPPER, (), CLOCK)
+
+
+def key_of(issued: tokens.Issued, **changes: object) -> dict[str, object]:
+    """A key in the snapshot's JSON form."""
+    return {
+        "id": str(uuid.uuid4()),
+        "prefix": issued.prefix,
+        "secretHmac": PEPPER.digest("gateway key", issued.secret).hex(),
+        "team": "team",
+        "project": "project",
+        "scopes": ["chat", "embeddings", "models:read"],
+        "allowedRoutes": [],
+        "ipAllowlist": [],
+        "expiresAt": None,
+        "lineage": [issued.prefix],
+    } | changes
 
 
 def ids() -> uuid.UUID:
@@ -377,21 +396,24 @@ async def test_run_polls_again_when_asked(keys: InternalSecrets, keyring: crypto
 
 async def test_ready_only_with_a_snapshot(keyring: crypto.Keyring) -> None:
     current = Current(Client, CLOCK)
-    app = Dataplane(current, max_request_bytes=1000).app()
+    app = Dataplane(current, max_request_bytes=1000, authenticator=AUTHENTICATOR).app()
     async with httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app), base_url="http://gateway.test"
     ) as client:
         assert (await client.get("/readyz")).status_code == 503
         waiting = await client.get("/v1/models")
         assert (waiting.status_code, waiting.json()["error"]["code"]) == (503, "not_ready")
-        routes = {
+        routes: dict[str, Mapping[str, object]] = {
             "chat": {"targets": [{"deployment": "small"}]},
             "unknown": {"targets": [{"deployment": "elsewhere"}]},
         }
-        await current.swap(runtime_of(keyring, 1, routes))
+        issued = tokens.issue("gateway key")
+        found = config(keyring, routes=routes, extra={"keys": [key_of(issued)]})
+        await current.swap(build_runtime(Snapshot.of(found, 1), keyring, CLOCK))
         assert (await client.get("/readyz")).status_code == 200
         body = {"model": "unknown", "messages": [{"role": "user", "content": "hi"}]}
-        answer = await client.post("/v1/chat/completions", json=body)
+        headers = {"authorization": f"Bearer {issued.text}"}
+        answer = await client.post("/v1/chat/completions", json=body, headers=headers)
         assert (answer.status_code, answer.json()["error"]["code"]) == (503, "route_unavailable")
 
 

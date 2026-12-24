@@ -10,11 +10,12 @@ import anyio
 import uvicorn
 from pydantic import ValidationError
 
-from tallygate.config import crypto
+from tallygate.config import crypto, tokens
 from tallygate.config.signing import InternalSecrets, SigningError
 from tallygate.config.types import UnreadableSecretError
 from tallygate.core.clock import SystemClock
 from tallygate.dataplane.app import Dataplane
+from tallygate.dataplane.auth import Authenticator
 from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.dataplane.settings import DataplaneSettings
 from tallygate.dataplane.snapshots import SnapshotSource
@@ -63,7 +64,8 @@ def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource 
     try:
         secrets = InternalSecrets.load(settings.internal_secret)
         keyring = crypto.Keyring.load(settings.kek)
-    except (SigningError, crypto.KeyringError, UnreadableSecretError) as error:
+        pepper = tokens.Pepper.load(settings.pepper)
+    except (SigningError, crypto.KeyringError, tokens.PepperError, UnreadableSecretError) as error:
         _fail(str(error))
     current = Current(new_client, clock)
     source = SnapshotSource(
@@ -83,7 +85,12 @@ def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource 
             yield
             group.cancel_scope.cancel()
 
-    app = Dataplane(current, max_request_bytes=settings.max_request_bytes, lifespan=polling)
+    app = Dataplane(
+        current,
+        max_request_bytes=settings.max_request_bytes,
+        lifespan=polling,
+        authenticator=Authenticator(pepper, settings.trusted_proxies, clock),
+    )
     return app.app(), source
 
 

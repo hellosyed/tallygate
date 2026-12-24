@@ -53,7 +53,13 @@ class StaticConfig:
 
     def runtime(self) -> Runtime:
         """The same targets, without keys: requests are not authenticated in this mode."""
-        return Runtime(targets=self.targets, unavailable={}, keys={}, loaded_at=self.loaded_at)
+        return Runtime(
+            targets=self.targets,
+            unavailable={},
+            keys={},
+            loaded_at=self.loaded_at,
+            authenticated=False,
+        )
 
 
 def load_config(path: Path, clock: Clock) -> StaticConfig:
