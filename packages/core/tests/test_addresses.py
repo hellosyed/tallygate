@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tallygate.providers.addresses import ForbiddenAddressError, check_address
+from tallygate.core.addresses import ForbiddenAddressError, check_address
 
 PUBLIC = ["1.1.1.1", "104.18.7.192", "172.32.0.1", "2606:4700::6812:7c0", "64:ff9b::1.1.1.1"]
 PRIVATE = [

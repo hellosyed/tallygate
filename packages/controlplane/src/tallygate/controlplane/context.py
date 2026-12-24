@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from tallygate.config import tokens
 from tallygate.controlplane.errors import ApiError
+from tallygate.core.addresses import Resolver, resolve
 from tallygate.core.clock import SystemClock
 from tallygate.core.ids import IdGenerator
 from tallygate.store import lookups
@@ -46,6 +47,8 @@ class Services:
     settings: ControlplaneSettings
     passwords: PasswordHasher = field(default_factory=PasswordHasher)
     ids: IdGenerator = field(default_factory=lambda: IdGenerator(SystemClock()))
+    resolver: Resolver = resolve
+    """Looks up provider host names when they are saved."""
 
 
 def services(request: Request) -> Services:

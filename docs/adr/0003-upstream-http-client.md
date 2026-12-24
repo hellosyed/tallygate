@@ -16,6 +16,7 @@ Provider URLs are set by administrators, so the client also has to prevent serve
 - Refuse a name if **any** of its addresses is forbidden, instead of skipping those.
 - Private addresses need explicit permission, for model servers in the same network. **Link-local and cloud metadata addresses are never allowed**, also not with that permission: no provider lives there, and what does live there hands out credentials.
 - Never follow a redirect.
+- Check a provider's URL when it is saved as well, with the same rules, so that a mistake is refused at once instead of at the first request. The rules live in `tallygate.core.addresses`, which both the gateway and the control plane use. An address in the URL is checked as it is. A name is looked up, and refused if any of its addresses is. A name that cannot be looked up within 2 seconds is saved: the control plane may not see the same DNS as the gateway, which checks again when it connects. The control plane has its own `allow_private_upstreams` setting, off by default like the gateway's.
 
 ## Benchmark
 

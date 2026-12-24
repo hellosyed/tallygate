@@ -13,7 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, Response
 
 from tallygate.config.documents import DeploymentSpec, ProviderSpec
-from tallygate.controlplane.context import ServicesDep
+from tallygate.controlplane.context import Services, ServicesDep
 from tallygate.controlplane.pages import DEFAULT_LIMIT, Cursor, Limit, Page, paged
 from tallygate.controlplane.pricing import columns, pricing_of
 from tallygate.controlplane.resources import (
@@ -28,6 +28,7 @@ from tallygate.controlplane.resources import (
     tag,
 )
 from tallygate.controlplane.roles import Access, allow
+from tallygate.controlplane.upstreams import check_upstream
 from tallygate.store import records
 from tallygate.store.repositories import OrgScope
 
@@ -82,7 +83,15 @@ def provider_of(row: records.Provider, credential: str | None) -> Provider:
     return Provider.model_validate({**stored(row), "name": row.name, "spec": spec})
 
 
-async def _provider_columns(scope: OrgScope, spec: ProviderSpec) -> dict[str, object]:
+async def _provider_columns(
+    scope: OrgScope, services: Services, spec: ProviderSpec
+) -> dict[str, object]:
+    if spec.base_url is not None:
+        await check_upstream(
+            spec.base_url,
+            allow_private=services.settings.allow_private_upstreams,
+            resolver=services.resolver,
+        )
     credential = None
     if spec.credential is not None:
         credential = await named(scope.credentials, spec.credential, kind="credential")
@@ -130,7 +139,7 @@ async def create_provider(
     new: NewProvider,
     response: Response,
 ) -> Provider:
-    values = await _provider_columns(access.scope, new.spec)
+    values = await _provider_columns(access.scope, services, new.spec)
     row = await access.scope.providers.add(
         records.Provider.from_row({"id": services.ids.new(), "name": new.name, **values})
     )
@@ -154,6 +163,7 @@ async def get_provider(
 @providers.put("/{provider_id}")
 async def update_provider(
     access: Annotated[Access, allow("write", "providers")],
+    services: ServicesDep,
     provider_id: UUID,
     change: ProviderChange,
     response: Response,
@@ -163,7 +173,7 @@ async def update_provider(
     before = await _one_provider(access.scope, old)
     row = await access.scope.providers.update(
         provider_id,
-        await _provider_columns(access.scope, change.spec),
+        await _provider_columns(access.scope, services, change.spec),
         expected_version=expected_version(if_match),
     )
     after = provider_of(row, change.spec.credential)

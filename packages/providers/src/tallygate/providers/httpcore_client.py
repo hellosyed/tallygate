@@ -4,33 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import socket
-from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable, Iterable
+from collections.abc import AsyncGenerator, AsyncIterable, Iterable
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, override
 from urllib.parse import urlsplit
 
 import httpcore2
 
+from tallygate.core.addresses import ForbiddenAddressError, Resolver, check_address, resolve
 from tallygate.core.errors import ErrorClass, UpstreamError
-from tallygate.providers.addresses import ForbiddenAddressError, check_address
 from tallygate.providers.http import RawResponse, UpstreamClient, UpstreamRequest
 
 if TYPE_CHECKING:
     import ssl
     from collections.abc import Iterator
 
-type Resolver = Callable[[str, int], Awaitable[list[str]]]
-"""Turns a host name into addresses, best first."""
-
 logger = logging.getLogger(__name__)
-
-
-async def resolve(host: str, port: int) -> list[str]:
-    """Ask the operating system."""
-    loop = asyncio.get_running_loop()
-    found = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return list(dict.fromkeys(str(address[0]) for *_, address in found))
 
 
 class CheckedBackend(httpcore2.AsyncNetworkBackend):
