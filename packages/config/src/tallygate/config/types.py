@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -179,3 +180,13 @@ def read_secret(source: SecretSource) -> str:
     if not text.strip():
         raise UnreadableSecretError(f"{place} is not set or empty")
     return text
+
+
+def comma_separated(value: object) -> object:
+    """For a list setting: `10.0.0.0/8, 192.168.0.0/16` as well as a JSON list."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if text.startswith("["):
+        return json.loads(text)
+    return [part.strip() for part in text.split(",") if part.strip()]

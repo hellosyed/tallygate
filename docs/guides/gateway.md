@@ -47,7 +47,7 @@ uv run tallygate dataplane
 - Rate limits, budgets, policies and caches come with the snapshot, but are not applied yet. The log says so when they are loaded.
 - Every request needs a gateway key from the admin API, as `Authorization: Bearer tg-live-...`, which is what the OpenAI SDKs send for their API key. To check keys, the gateway needs the control plane's pepper, in `TALLYGATE_PEPPER` or `TALLYGATE_DATAPLANE_PEPPER_FILE`.
 - A key works only for its scopes (`chat`, `embeddings`, `models:read`), for its allowed routes if it has any, until it expires, and from the addresses in its allowlist if it has one. `/v1/models` lists only the routes the key may use.
-- Behind a proxy, set `TALLYGATE_DATAPLANE_TRUSTED_PROXIES` to the proxies' networks. Only then is `X-Forwarded-For` read to find the client's address, as the [admin API](admin-api.md) does. A key without an allowlist does not need it.
+- Behind a proxy, set `TALLYGATE_DATAPLANE_TRUSTED_PROXIES` to the proxies' networks, separated by commas. Only then is `X-Forwarded-For` read to find the client's address, as the [admin API](admin-api.md) does. A key without an allowlist does not need it.
 - Versions only go up. If the store is restored from a backup, its versions can be lower than the ones gateways have kept: delete their snapshot files before they restart.
 
 ## What it serves

@@ -5,10 +5,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import AnyHttpUrl, Field, IPvAnyNetwork, PositiveInt, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import (
+    AnyHttpUrl,
+    BeforeValidator,
+    Field,
+    IPvAnyNetwork,
+    PositiveInt,
+    SecretStr,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from tallygate.config.types import SecretSource
+from tallygate.config.types import SecretSource, comma_separated
 
 
 class DataplaneSettings(BaseSettings):
@@ -35,10 +43,10 @@ class DataplaneSettings(BaseSettings):
     pepper_file: Path | None = None
     """A file with the control plane's pepper, to check gateway keys. Without it, it is read
     from `TALLYGATE_PEPPER`."""
-    trusted_proxies: list[IPvAnyNetwork] = []
-    """Proxies in front of the gateway, such as `10.0.0.0/8`. Only for a request from one of
-    these is `X-Forwarded-For` read to find the client's address, which keys with an address
-    allowlist are checked against. By default nobody is trusted."""
+    trusted_proxies: Annotated[list[IPvAnyNetwork], NoDecode, BeforeValidator(comma_separated)] = []
+    """Proxies in front of the gateway, such as `10.0.0.0/8, 192.168.0.0/16`. Only for a request
+    from one of these is `X-Forwarded-For` read to find the client's address, which keys with
+    an address allowlist are checked against. By default nobody is trusted."""
     kek_file: Path | None = None
     """A file with the key-encryption keys, newest first, to decrypt provider credentials.
     Without it, they are read from `TALLYGATE_KEK`."""
