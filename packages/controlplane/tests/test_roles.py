@@ -102,6 +102,12 @@ class Catalogue:
     spare_provider: records.Provider
     deployment: records.Deployment
     spare_deployment: records.Deployment
+    route: records.Route
+    spare_route: records.Route
+    policy: records.Policy
+    rate_limits: dict[str, records.RateLimit]
+    """One for each scope type."""
+    budgets: dict[str, records.Budget]
 
 
 def team_a(cast: Cast) -> dict[str, str]:
@@ -134,12 +140,71 @@ DEPLOYMENT_SPEC = {
 }
 
 
+ROUTE_SPEC = {"targets": [{"deployment": "small"}]}
+SCOPE_TYPES = ("org", "team", "project", "key", "route")
+TEAM_OF: dict[str, Literal["a"] | None] = {
+    "org": None,
+    "team": "a",
+    "project": "a",
+    "key": "a",
+    "route": None,
+}
+"""Who owns what applies to a scope of each type: team A, or nobody but org admins."""
+
+
+def scope(cast: Cast, scope_type: str) -> dict[str, object]:
+    names: dict[str, object] = {
+        "org": True,
+        "team": cast.team_a.name,
+        "project": cast.project.name,
+        "key": cast.key.prefix,
+        "route": cast.catalogue.route.name,
+    }
+    return {scope_type: names[scope_type]}
+
+
+def rate_limit(cast: Cast, scope_type: str) -> dict[str, object]:
+    return {"scope": scope(cast, scope_type), "requestsPerMinute": 10}
+
+
+def budget(cast: Cast, scope_type: str) -> dict[str, object]:
+    return {"scope": scope(cast, scope_type), "period": "month", "limitUsd": "25"}
+
+
+def policy(cast: Cast) -> dict[str, object]:
+    return {"plugin": "pii", "bindings": [{"scope": scope(cast, "team")}]}
+
+
+type Control = Literal["rate limit", "budget"]
+
+
+def control_spec(cast: Cast, control: Control, scope_type: str) -> dict[str, object]:
+    return rate_limit(cast, scope_type) if control == "rate limit" else budget(cast, scope_type)
+
+
+def new_control(control: Control, scope_type: str) -> Callable[[Cast], dict[str, object]]:
+    return lambda cast: {"name": "new", "spec": control_spec(cast, control, scope_type)}
+
+
+def changed_control(control: Control, scope_type: str) -> Callable[[Cast], dict[str, object]]:
+    return lambda cast: {"spec": control_spec(cast, control, scope_type)}
+
+
+def control_id(control: Control, scope_type: str) -> Callable[[Cast], dict[str, str]]:
+    def path(cast: Cast) -> dict[str, str]:
+        if control == "rate limit":
+            return {"rate_limit_id": str(cast.catalogue.rate_limits[scope_type].id)}
+        return {"budget_id": str(cast.catalogue.budgets[scope_type].id)}
+
+    return path
+
+
 def new_secret(_: Cast) -> dict[str, object]:
     return {"secret": secrets.token_urlsafe(24)}
 
 
 V1 = "/admin/v1"
-CALLS: dict[tuple[str, str], Call] = {
+CALLS: dict[tuple[str, str], Call | list[Call]] = {
     ("GET", f"{V1}/audit-events"): Call(team=None),
     ("GET", f"{V1}/org"): Call(team=None),
     ("PATCH", f"{V1}/org"): Call(team=None, body=lambda _: {"name": "Acme Two"}),
@@ -245,6 +310,58 @@ CALLS: dict[tuple[str, str], Call] = {
     ("DELETE", f"{V1}/deployments/{{deployment_id}}"): Call(
         team=None, path=one("deployment_id", "spare_deployment")
     ),
+    ("GET", f"{V1}/routes"): Call(team=None),
+    ("POST", f"{V1}/routes"): Call(team=None, body=lambda _: {"name": "new", "spec": ROUTE_SPEC}),
+    ("GET", f"{V1}/routes/{{route_id}}"): Call(team=None, path=one("route_id", "route")),
+    ("PUT", f"{V1}/routes/{{route_id}}"): Call(
+        team=None,
+        path=one("route_id", "route"),
+        body=lambda _: {"spec": ROUTE_SPEC | {"strategy": "weighted"}},
+    ),
+    ("DELETE", f"{V1}/routes/{{route_id}}"): Call(team=None, path=one("route_id", "spare_route")),
+    ("GET", f"{V1}/policies"): Call(team=None),
+    ("POST", f"{V1}/policies"): Call(team=None, body=lambda c: {"name": "new", "spec": policy(c)}),
+    ("GET", f"{V1}/policies/{{policy_id}}"): Call(team=None, path=one("policy_id", "policy")),
+    ("PUT", f"{V1}/policies/{{policy_id}}"): Call(
+        team=None, path=one("policy_id", "policy"), body=lambda c: {"spec": policy(c)}
+    ),
+    ("DELETE", f"{V1}/policies/{{policy_id}}"): Call(team=None, path=one("policy_id", "policy")),
+    ("GET", f"{V1}/rate-limits"): Call(
+        team=None,
+        listing=True,
+        listed=lambda cast: str(cast.catalogue.rate_limits["team"].id),
+    ),
+    ("POST", f"{V1}/rate-limits"): [
+        Call(team=TEAM_OF[t], body=new_control("rate limit", t)) for t in SCOPE_TYPES
+    ],
+    **{
+        (method, f"{V1}/rate-limits/{{rate_limit_id}}"): [
+            Call(
+                team=TEAM_OF[t],
+                path=control_id("rate limit", t),
+                body=changed_control("rate limit", t) if method == "PUT" else None,
+            )
+            for t in SCOPE_TYPES
+        ]
+        for method in ("GET", "PUT", "DELETE")
+    },
+    ("GET", f"{V1}/budgets"): Call(
+        team=None, listing=True, listed=lambda cast: str(cast.catalogue.budgets["team"].id)
+    ),
+    ("POST", f"{V1}/budgets"): [
+        Call(team=TEAM_OF[t], body=new_control("budget", t)) for t in SCOPE_TYPES
+    ],
+    **{
+        (method, f"{V1}/budgets/{{budget_id}}"): [
+            Call(
+                team=TEAM_OF[t],
+                path=control_id("budget", t),
+                body=changed_control("budget", t) if method == "PUT" else None,
+            )
+            for t in SCOPE_TYPES
+        ]
+        for method in ("GET", "PUT", "DELETE")
+    },
 }
 """One entry for every endpoint that has an `Allow` rule."""
 
@@ -346,7 +463,9 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
             secret_hmac=seed.services.pepper.digest("gateway key", issued_key.secret),
         )
     )
-    catalogue = await add_catalogue(seed, org)
+    catalogue = await add_catalogue(
+        seed, org, {"team": team_a.id, "project": app_project.id, "key": app_key.id}
+    )
     viewer_of_a = None
     callers.append(
         Who("user in no team", await sign_in(client, "loner@acme.example", loner_password))
@@ -388,7 +507,8 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
     )
 
 
-async def add_catalogue(seed: Seed, org: UUID) -> Catalogue:
+async def add_catalogue(seed: Seed, org: UUID, owned: dict[str, UUID]) -> Catalogue:
+    """`owned` holds the ids of team A, its project and its key."""
     scope, ids, keyring = seed.scope(org), seed.services.ids, seed.services.keyring
     credentials = []
     for name in ("main", "spare"):
@@ -431,7 +551,51 @@ async def add_catalogue(seed: Seed, org: UUID) -> Catalogue:
         )
         for name in ("small", "spare")
     ]
+    routes = []
+    for name in ("main", "spare"):
+        route = await scope.routes.add(records.Route(id=ids.new(), name=name))
+        await scope.route_targets.replace(
+            route.id,
+            [records.RouteTarget(route_id=route.id, deployment_id=deployments[0].id, position=0)],
+        )
+        routes.append(route)
+    policy = await scope.policies.add(records.Policy(id=ids.new(), name="pii", plugin="pii"))
+    await scope.policy_bindings.replace(
+        policy.id,
+        [records.PolicyBinding(policy_id=policy.id, scope_type="team", scope_id=owned["team"])],
+    )
+    scope_ids = owned | {"org": org, "route": routes[0].id}
+    rate_limits = {
+        scope_type: await scope.rate_limits.add(
+            records.RateLimit(
+                id=ids.new(),
+                name=f"on-{scope_type}",
+                scope_type=scope_type,
+                scope_id=scope_ids[scope_type],
+                requests_per_minute=60,
+            )
+        )
+        for scope_type in SCOPE_TYPES
+    }
+    budgets = {
+        scope_type: await scope.budgets.add(
+            records.Budget(
+                id=ids.new(),
+                name=f"on-{scope_type}",
+                scope_type=scope_type,
+                scope_id=scope_ids[scope_type],
+                period="month",
+                limit_micros=100_000_000,
+            )
+        )
+        for scope_type in SCOPE_TYPES
+    }
     return Catalogue(
+        route=routes[0],
+        spare_route=routes[1],
+        policy=policy,
+        rate_limits=rate_limits,
+        budgets=budgets,
         credential=credentials[0],
         spare_credential=credentials[1],
         provider=providers[0],
@@ -459,9 +623,13 @@ async def test_the_matrix(
         rule, method = endpoint.rule, endpoint.method
         if not isinstance(rule, Allow):
             continue
-        call = CALLS[method, endpoint.path]
-        path = endpoint.path.format(**(call.path(cast) if call.path else {}))
-        for who in cast.callers:
+        listed = CALLS[method, endpoint.path]
+        for call, who in [
+            (call, who)
+            for call in (listed if isinstance(listed, list) else [listed])
+            for who in cast.callers
+        ]:
+            path = endpoint.path.format(**(call.path(cast) if call.path else {}))
             async with connection.begin_nested() as cell:
                 before = await audit_count(connection, cast.world.org.id)
                 answer = await client.request(
@@ -484,7 +652,8 @@ async def test_the_matrix(
                     assert answer.status_code == status, label
                 await cell.rollback()
             cells += 1
-    assert cells >= len(CALLS) * len(cast.callers)
+    variants = sum(len(c) if isinstance(c, list) else 1 for c in CALLS.values())
+    assert cells == variants * len(cast.callers)
 
 
 async def test_signing_in_needs_nobody_and_me_needs_somebody(

@@ -58,6 +58,8 @@ REPOSITORY_CLASSES = (
     repositories.Repository,
     repositories.Users,
     repositories.ApiKeys,
+    repositories.Controls,
+    repositories.Scopes,
     repositories.Sessions,
     repositories.Organizations,
     repositories.Memberships,
@@ -451,6 +453,45 @@ async def test_keys_of_teams(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
         assert await keys.in_teams([ours.team.id], after=ours.api_key.id) == []
         assert await keys.in_teams([theirs.team.id]) == []
         assert await keys.in_teams([]) == []
+
+
+async def test_controls_of_teams(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+    ours, theirs = orgs
+    async with store.begin() as connection:
+        scope = OrgScope(connection, ours.id)
+        # The org-wide rate limit belongs to no team; the budget is on our team.
+        assert await scope.rate_limits.of_teams([ours.team.id]) == []
+        assert await scope.budgets.of_teams([ours.team.id]) == [ours.budget]
+        assert await scope.budgets.of_teams([theirs.team.id]) == []
+        on_project = await scope.rate_limits.add(
+            records.RateLimit(
+                id=new_id(),
+                name="project",
+                scope_type="project",
+                scope_id=ours.project.id,
+                max_concurrent=2,
+            )
+        )
+        on_key = await scope.budgets.add(
+            records.Budget(
+                id=new_id(),
+                name="key",
+                scope_type="key",
+                scope_id=ours.api_key.id,
+                period="day",
+                limit_micros=1,
+            )
+        )
+        assert await scope.rate_limits.of_teams([ours.team.id]) == [on_project]
+        both = await scope.budgets.of_teams([ours.team.id])
+        assert both == sorted([ours.budget, on_key], key=lambda budget: budget.id)
+        assert await scope.budgets.of_teams([ours.team.id], after=both[-1].id) == []
+
+        assert await scope.scopes.in_use("team", ours.team.id)  # A binding and a budget.
+        assert await scope.scopes.in_use("org", ours.id)
+        assert await scope.scopes.in_use("project", ours.project.id)
+        assert not await scope.scopes.in_use("route", ours.route.id)
+        assert not await scope.scopes.in_use("team", theirs.team.id)
 
 
 async def test_lists_inside_a_parent(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:

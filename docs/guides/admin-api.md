@@ -31,6 +31,9 @@ Teams, projects and the other named resources look the same. Their `spec` is the
 | `/keys` | Gateway keys: create, change, rotate and revoke. |
 | `/credentials` | Providers' API keys. Write-only. |
 | `/providers`, `/deployments` | Where requests go, and the models there with their prices. Everyone signed in can read them. |
+| `/routes` | The names requests ask for, and the deployments that answer. Everyone signed in can read them. |
+| `/policies` | Plugins such as guardrails, and the scopes they are bound to. |
+| `/rate-limits`, `/budgets` | Limits on requests, tokens and spending, for a scope. |
 | `/admin-tokens` | Tokens for scripts to call this API. |
 | `/audit-events` | Every change, oldest first. |
 
@@ -120,6 +123,14 @@ An organisation admin may do everything. Everyone else has a role in each of the
 Everyone signed in can read the providers, deployments and routes, to choose which routes a key may use. Credentials, admin tokens, users, organisation settings and the audit log are for organisation admins only.
 
 A resource in a team you are not in answers `404`, as if it did not exist. A resource you can see but not change answers `403`.
+
+## Limits and budgets
+
+A rate limit or budget applies to a scope, written as in config documents: `{"org": true}`, `{"team": "search"}`, `{"project": "checkout"}`, `{"route": "gpt-4o"}`, or `{"key": "<prefix>"}`, the 8 characters after `tg-live-`.
+
+Team admins manage the limits and budgets of their team, its projects and their keys; a team's `billing` role reads its budgets. Those on the organisation or on a route are for organisation admins. A team, project or route that a limit, budget or policy applies to cannot be deleted until that is removed.
+
+A limit or budget on a key also applies to the keys rotated from it, so rotating a key does not lift its limits.
 
 ## Audit log
 

@@ -27,6 +27,7 @@ from tallygate.controlplane.resources import (
     tag,
 )
 from tallygate.controlplane.roles import Access, allow
+from tallygate.controlplane.scopes import refuse_if_in_use
 from tallygate.store import records
 
 router = APIRouter(prefix="/teams", tags=["teams"])
@@ -147,9 +148,11 @@ async def update_team(
 async def delete_team(
     access: Annotated[Access, allow("write", "teams")], team_id: UUID, if_match: IfMatch = None
 ) -> None:
-    """Only a team without projects can be deleted. Its members and admin tokens go with it."""
+    """Only a team without projects, and without limits, budgets or policies that apply to it,
+    can be deleted. Its members and admin tokens go with it."""
     access.check(None)
     old = await found(access.scope.teams, team_id)
+    await refuse_if_in_use(access.scope, "team", team_id)
     await access.scope.teams.delete(team_id, expected_version=expected_version(if_match))
     await access.record(
         "delete team", ("team", team_id), before=team_of(old).model_dump(mode="json")

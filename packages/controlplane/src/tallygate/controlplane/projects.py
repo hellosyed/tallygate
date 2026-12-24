@@ -22,6 +22,7 @@ from tallygate.controlplane.resources import (
     team_named,
 )
 from tallygate.controlplane.roles import Access, allow
+from tallygate.controlplane.scopes import refuse_if_in_use
 from tallygate.store import records
 from tallygate.store.repositories import OrgScope
 
@@ -171,8 +172,10 @@ async def delete_project(
     project_id: UUID,
     if_match: IfMatch = None,
 ) -> None:
-    """Only a project without gateway keys can be deleted."""
+    """Only a project without gateway keys, and without limits, budgets or policies that apply
+    to it, can be deleted."""
     old, team_name = await visible_project(access, project_id)
+    await refuse_if_in_use(access.scope, "project", project_id)
     await access.scope.projects.delete(project_id, expected_version=expected_version(if_match))
     await access.record(
         "delete project",

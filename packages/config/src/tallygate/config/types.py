@@ -17,7 +17,9 @@ from pydantic import (
     GetJsonSchemaHandler,
     PlainSerializer,
     PlainValidator,
+    SerializerFunctionWrapHandler,
     WithJsonSchema,
+    model_serializer,
     model_validator,
 )
 from pydantic.alias_generators import to_camel
@@ -148,6 +150,14 @@ class Scope(ConfigModel):
         if sum(value is not None for value in named) != 1:
             raise ValueError("set exactly one of org, team, project, route and key")
         return self
+
+    @model_serializer(mode="wrap")
+    def _only_what_is_set(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """As it is written: `{"team": "search"}`, without the fields that are not set."""
+        written = handler(self)
+        if not isinstance(written, dict):
+            raise TypeError("a scope is written as an object")
+        return {name: value for name, value in written.items() if value is not None}
 
 
 class UnreadableSecretError(ValueError):

@@ -13,9 +13,11 @@ from tallygate.controlplane import (
     credentials,
     errors,
     keys,
+    limits,
     org,
     projects,
     providers,
+    routes,
     teams,
     users,
 )
@@ -46,6 +48,10 @@ def create_app(services: Services) -> FastAPI:
         credentials.router,
         providers.providers,
         providers.deployments,
+        routes.routes,
+        routes.policies,
+        limits.rate_limits,
+        limits.budgets,
     ):
         api.include_router(router)
     api.include_router(audit_events.router)
