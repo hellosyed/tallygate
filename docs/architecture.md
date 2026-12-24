@@ -72,7 +72,7 @@ The control plane compiles all configuration into one immutable, versioned, sign
 - A process swaps snapshots atomically. Requests in flight finish on the version they started with.
 - A snapshot with a bad signature is refused and the current one stays in use.
 - The last good snapshot is kept on disk. A process that restarts while the control plane is down starts from it.
-- With `config.source: file`, the control plane builds the snapshot from YAML files instead, and the console becomes read-only for configuration.
+- With `TALLYGATE_CONTROLPLANE_CONFIG_DIR`, the control plane loads the config from a directory of YAML files into the store, and the admin API stops changing what the files hold ([ADR 0022](adr/0022-config-from-files.md)).
 
 Revoked keys stop working within 2 seconds while Redis is healthy. Notifications can be lost, so the 10-second poll is the bound when it is not.
 
