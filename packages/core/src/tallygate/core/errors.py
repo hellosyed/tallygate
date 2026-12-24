@@ -116,6 +116,26 @@ class RateLimitedError(GatewayError):
     code = "rate_limit_exceeded"
 
 
+class ServiceUnavailableError(GatewayError):
+    """The gateway cannot serve this now, for a reason of its own."""
+
+    status = 503
+    error_type = "service_unavailable_error"
+    code = "service_unavailable"
+
+
+class NotReadyError(ServiceUnavailableError):
+    """The gateway has no config yet: not from the control plane, and none kept on disk."""
+
+    code = "not_ready"
+
+
+class RouteUnavailableError(ServiceUnavailableError):
+    """The config has the model, but it could not be set up. The gateway's log says why."""
+
+    code = "route_unavailable"
+
+
 # A provider rejecting the gateway's own credential is 502: the caller's key is fine.
 _UPSTREAM: dict[ErrorClass, tuple[int, str, str]] = {
     ErrorClass.RATE_LIMITED: (429, "rate_limit_error", "upstream_rate_limited"),

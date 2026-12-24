@@ -23,10 +23,34 @@ def test_a_wrong_setting_is_named(
         dataplane()
     assert caught.value.code == 2
     problems = capsys.readouterr().err.splitlines()
-    assert [line.split(":")[0] for line in problems] == [
-        "TALLYGATE_DATAPLANE_CONFIG_FILE",
-        "TALLYGATE_DATAPLANE_PORT",
-    ]
+    assert [line.split(":")[0] for line in problems] == ["TALLYGATE_DATAPLANE_PORT"]
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_one_source_of_config(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], both: bool
+) -> None:
+    monkeypatch.delenv("TALLYGATE_DATAPLANE_CONFIG_FILE", raising=False)
+    monkeypatch.delenv("TALLYGATE_DATAPLANE_CONTROL_PLANE_URL", raising=False)
+    if both:
+        monkeypatch.setenv("TALLYGATE_DATAPLANE_CONFIG_FILE", str(EXAMPLE))
+        monkeypatch.setenv("TALLYGATE_DATAPLANE_CONTROL_PLANE_URL", "http://controlplane:8082")
+    with pytest.raises(SystemExit) as caught:
+        dataplane()
+    assert caught.value.code == 2
+    assert "set either control_plane_url or config_file" in capsys.readouterr().err
+
+
+def test_secrets_are_needed_for_snapshots(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("TALLYGATE_DATAPLANE_CONFIG_FILE", raising=False)
+    monkeypatch.setenv("TALLYGATE_DATAPLANE_CONTROL_PLANE_URL", "http://controlplane:8082")
+    monkeypatch.delenv("TALLYGATE_INTERNAL_SECRET", raising=False)
+    with pytest.raises(SystemExit) as caught:
+        dataplane()
+    assert caught.value.code == 2
+    assert "TALLYGATE_INTERNAL_SECRET" in capsys.readouterr().err
 
 
 def test_a_wrong_file_is_an_error(

@@ -40,6 +40,7 @@ import uvloop
 from tallygate.core.clock import SystemClock
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.dataplane.app import Dataplane
+from tallygate.dataplane.runtime import Current
 from tallygate.dataplane.static_config import read_config
 from tallygate.providers.http import RawResponse, UpstreamClient, UpstreamRequest
 from tallygate.providers.httpcore_client import HttpcoreClient
@@ -175,7 +176,8 @@ def serve_gateway(client: str, port: int, provider: str, stamping: str) -> None:
         proxy = bare_proxy(provider, stamping)
     else:
         config = read_config(configuration(provider, stamping), SystemClock())
-        proxy = Dataplane(config, new_client, max_request_bytes=1024 * 1024).app()
+        current = Current(new_client, SystemClock(), config.runtime())
+        proxy = Dataplane(current, max_request_bytes=1024 * 1024).app()
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["path"] == "/cpu":
