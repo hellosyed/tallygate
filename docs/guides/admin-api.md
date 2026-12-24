@@ -28,6 +28,8 @@ Teams, projects and the other named resources look the same. Their `spec` is the
 | `/users` | People who can sign in. Disable a user instead of deleting them. |
 | `/teams`, `/teams/{id}/members/{userId}` | Teams, and each member's role in them. |
 | `/projects` | Applications. Gateway keys belong to a project. |
+| `/keys` | Gateway keys: create, change, rotate and revoke. |
+| `/admin-tokens` | Tokens for scripts to call this API. |
 | `/audit-events` | Every change, oldest first. |
 
 ## Signing in
@@ -59,6 +61,25 @@ Scripts and CI send an admin token instead of a cookie, and need no CSRF token:
 curl -H "authorization: Bearer $TALLYGATE_ADMIN_TOKEN" \
   https://tallygate.example.com/admin/v1/auth/me
 ```
+
+## Gateway keys
+
+Applications send a gateway key with each request. Members and admins of a team create keys for its projects:
+
+```bash
+curl -H "authorization: Bearer $TALLYGATE_ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{"projectId": "...", "name": "checkout", "allowedRoutes": ["gpt-4o"]}' \
+  https://tallygate.example.com/admin/v1/keys
+```
+
+The answer's `secret` is the whole key, `tg-live-` and then two random parts. **It is shown only in this answer**: TallyGate stores only an HMAC of it, so a lost key cannot be recovered, only replaced. Its first part, the `prefix`, names it in lists and logs.
+
+- `scopes` limits what the key may do: `chat`, `embeddings` and `models:read`, all three by default.
+- `allowedRoutes` limits which routes it may use, and `ipAllowlist` where it may be used from. Empty means no limit.
+- `POST /keys/{id}/rotate` makes a new key with the same settings. The old one keeps working for `graceHours`, 24 by default, so that applications can switch.
+- `POST /keys/{id}/revoke` stops a key at once.
+
+Admin tokens work the same way, at `/admin-tokens`. Each has a role: `org_admin`, or a team role with the `team` it is in.
 
 ## Secrets the control plane needs
 

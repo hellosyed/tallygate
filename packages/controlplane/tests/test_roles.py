@@ -15,6 +15,7 @@ import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from sqlalchemy import func, select
 
+from tallygate.config import tokens
 from tallygate.controlplane.context import CSRF_HEADER
 from tallygate.controlplane.roles import (
     CATALOGUE,
@@ -82,6 +83,8 @@ class Cast:
     spare_project: records.Project
     loner: records.User
     viewer_of_a: records.User
+    key: records.ApiKey
+    token: records.AdminToken
     callers: list[Who]
 
 
@@ -91,6 +94,14 @@ def team_a(cast: Cast) -> dict[str, str]:
 
 def project(cast: Cast) -> dict[str, str]:
     return {"project_id": str(cast.project.id)}
+
+
+def key(cast: Cast) -> dict[str, str]:
+    return {"key_id": str(cast.key.id)}
+
+
+def token(cast: Cast) -> dict[str, str]:
+    return {"token_id": str(cast.token.id)}
 
 
 V1 = "/admin/v1"
@@ -137,6 +148,20 @@ CALLS: dict[tuple[str, str], Call] = {
     ("DELETE", f"{V1}/projects/{{project_id}}"): Call(
         team="a", path=lambda cast: {"project_id": str(cast.spare_project.id)}
     ),
+    ("GET", f"{V1}/keys"): Call(team=None, listing=True),
+    ("POST", f"{V1}/keys"): Call(
+        team="a", body=lambda cast: {"projectId": str(cast.project.id), "name": "ci"}
+    ),
+    ("GET", f"{V1}/keys/{{key_id}}"): Call(team="a", path=key),
+    ("PATCH", f"{V1}/keys/{{key_id}}"): Call(team="a", path=key, body=lambda _: {"name": "x"}),
+    ("POST", f"{V1}/keys/{{key_id}}/revoke"): Call(team="a", path=key),
+    ("POST", f"{V1}/keys/{{key_id}}/rotate"): Call(team="a", path=key, body=lambda _: {}),
+    ("GET", f"{V1}/admin-tokens"): Call(team=None),
+    ("POST", f"{V1}/admin-tokens"): Call(
+        team=None, body=lambda _: {"name": "deploy", "role": "viewer", "team": "search"}
+    ),
+    ("GET", f"{V1}/admin-tokens/{{token_id}}"): Call(team=None, path=token),
+    ("POST", f"{V1}/admin-tokens/{{token_id}}/revoke"): Call(team=None, path=token),
 }
 """One entry for every endpoint that has an `Allow` rule."""
 
@@ -227,6 +252,17 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
         records.Project(id=ids.new(), team_id=team_a.id, name="app")
     )
     spare = await scope.projects.add(records.Project(id=ids.new(), team_id=team_a.id, name="spare"))
+    _, target_token = await seed.token(org, role="viewer", team_id=team_a.id)
+    issued_key = tokens.issue("gateway key")
+    app_key = await scope.api_keys.add(
+        records.ApiKey(
+            id=ids.new(),
+            project_id=app_project.id,
+            name="app",
+            prefix=issued_key.prefix,
+            secret_hmac=seed.services.pepper.digest("gateway key", issued_key.secret),
+        )
+    )
     viewer_of_a = None
     callers.append(
         Who("user in no team", await sign_in(client, "loner@acme.example", loner_password))
@@ -252,7 +288,19 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
             bearer = {"authorization": f"Bearer {issued.text}"}
             callers.append(Who(f"{role} token of {where}", bearer, role=role, where=where))
     assert viewer_of_a is not None
-    return Cast(world, team_a, team_b, empty_team, app_project, spare, loner, viewer_of_a, callers)
+    return Cast(
+        world=world,
+        team_a=team_a,
+        team_b=team_b,
+        empty_team=empty_team,
+        project=app_project,
+        spare_project=spare,
+        loner=loner,
+        viewer_of_a=viewer_of_a,
+        key=app_key,
+        token=target_token,
+        callers=callers,
+    )
 
 
 async def audit_count(connection: AsyncConnection, org: UUID) -> int:

@@ -43,3 +43,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Admin API sign-in: password sessions with CSRF tokens, admin tokens for automation, and accounts that lock after repeated wrong passwords.
 - Roles in the admin API (organisation admin, and team admin, member, viewer and billing), and an audit log of every change, readable at `GET /admin/v1/audit-events`.
 - Admin API endpoints for the organisation, users, teams and their members, and projects, with `ETag` and `If-Match` versions and cursor pagination.
+- Gateway keys and admin tokens: shown once and stored only as HMACs, with scopes, route and address limits, revocation, and rotation that keeps the old key working for a grace period.
