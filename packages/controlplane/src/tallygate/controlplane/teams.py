@@ -70,7 +70,7 @@ def team_of(row: records.Team) -> Team:
     return Team.model_validate({**stored(row), "name": row.name, "spec": spec})
 
 
-def _columns(spec: TeamSpec) -> dict[str, object]:
+def team_columns(spec: TeamSpec) -> dict[str, object]:
     return {"display_name": spec.display_name, "labels": dict(spec.labels)}
 
 
@@ -131,7 +131,7 @@ async def update_team(
     old = await found(access.scope.teams, team_id)
     access.check(old.id)
     row = await access.scope.teams.update(
-        team_id, _columns(change.spec), expected_version=expected_version(if_match)
+        team_id, team_columns(change.spec), expected_version=expected_version(if_match)
     )
     before, after = team_of(old), team_of(row)
     await access.record(

@@ -8,6 +8,7 @@ team, so only organisation admins manage what applies to them.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -27,32 +28,49 @@ class Stored:
     team: UUID | None
 
 
+type Missing = Callable[[str, str], ApiError]
+"""The error for a kind of resource and a name that the store does not have."""
+
+
+def unknown(kind: str, name: str) -> ApiError:
+    return ApiError(422, "invalid_request", f"there is no {kind} called {name!r}")
+
+
 def _missing(access: Access, kind: str, name: str) -> ApiError:
     """An unknown name: a 422 for an organisation admin, else the 404 of what cannot be seen."""
     if access.caller.org_admin:
-        return ApiError(422, "invalid_request", f"there is no {kind} called {name!r}")
+        return unknown(kind, name)
     return not_found()
 
 
 async def resolve(access: Access, scope: Scope) -> Stored:
-    """The stored form of a document's scope. Raises if the name is unknown."""
-    store = access.scope
+    """The stored form of a document's scope, for a caller. Raises if the name is unknown."""
+    return await resolve_in(
+        access.scope, scope, missing=lambda kind, name: _missing(access, kind, name)
+    )
+
+
+async def resolve_in(store: OrgScope, scope: Scope, *, missing: Missing = unknown) -> Stored:
+    """The stored form of a document's scope. Raises `missing` if the name is unknown.
+
+    It checks no role: a caller's handler checks the role for the scope's team.
+    """
     if scope.org:
-        return Stored("org", access.caller.org, None)
+        return Stored("org", store.org, None)
     if scope.team is not None:
         teams = await store.teams.list(where={"name": scope.team}, limit=1)
         if not teams:
-            raise _missing(access, "team", scope.team)
+            raise missing("team", scope.team)
         return Stored("team", teams[0].id, teams[0].id)
     if scope.project is not None:
         projects = await store.projects.list(where={"name": scope.project}, limit=1)
         if not projects:
-            raise _missing(access, "project", scope.project)
+            raise missing("project", scope.project)
         return Stored("project", projects[0].id, projects[0].team_id)
     if scope.key is not None:
         keys = await store.api_keys.list(where={"prefix": scope.key}, limit=1)
         if not keys:
-            raise _missing(access, "key", scope.key)
+            raise missing("key", scope.key)
         project = await store.projects.get(keys[0].project_id)
         if project is None:
             raise not_found()
@@ -60,7 +78,7 @@ async def resolve(access: Access, scope: Scope) -> Stored:
     if scope.route is not None:
         routes = await store.routes.list(where={"name": scope.route}, limit=1)
         if not routes:
-            raise _missing(access, "route", scope.route)
+            raise missing("route", scope.route)
         return Stored("route", routes[0].id, None)
     raise ValueError("a scope names nothing")  # The Scope model already refuses this.
 

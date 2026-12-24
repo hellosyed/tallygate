@@ -153,7 +153,7 @@ async def _good_password(scope: OrgScope, attempt: Attempt) -> None:
 async def _wrong_password(
     scope: OrgScope, found: Services, request: Request, user: records.User
 ) -> None:
-    log = audit.Audit(scope, found.ids, request)
+    log = audit.Audit.of(scope, found.ids, request)
     await log.record(("system", None), "sign in failed", ("user", user.id))
 
 
@@ -211,7 +211,7 @@ async def sign_in(
             expires_at=now + found.settings.session_lifetime,
         )
     )
-    log = audit.Audit(scope, found.ids, request)
+    log = audit.Audit.of(scope, found.ids, request)
     await log.record(("user", user.id), "sign in", ("user", user.id))
     teams = {m.team_id: m.role for m in await scope.memberships.list(user_id=user.id)}
     caller = Principal(org, "user", user.id, user.is_org_admin, teams, session.id)
@@ -237,7 +237,7 @@ async def sign_out(
         raise ApiError(400, "not_a_session", "only a session can sign out; revoke tokens instead")
     scope = OrgScope(opened, caller.org)
     await scope.sessions.end(caller.session_id)
-    log = audit.Audit(scope, found.ids, request)
+    log = audit.Audit.of(scope, found.ids, request)
     await log.record(audit.actor_of(caller), "sign out", ("user", caller.actor_id))
     response = Response(status_code=204)
     response.delete_cookie(
@@ -285,7 +285,7 @@ async def change_password(
     newer = await anyio.to_thread.run_sync(passwords.hash, body.new_password.get_secret_value())
     await scope.users.signed_in(user.id, password_hash=newer)
     await scope.sessions.end_all(user.id)
-    log = audit.Audit(scope, found.ids, request)
+    log = audit.Audit.of(scope, found.ids, request)
     await log.record(audit.actor_of(caller), "change password", ("user", user.id))
     response = Response(status_code=204)
     response.delete_cookie(
