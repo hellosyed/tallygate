@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+import pytest
+from pydantic import ValidationError
+
 from tallygate.config.types import SecretSource
 from tallygate.controlplane.settings import ControlplaneSettings
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -30,6 +31,33 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.key_rotation == timedelta(hours=24)
     assert settings.port == 8081
     assert "tallygate" not in repr(settings.database_url)
+
+
+@pytest.mark.parametrize(
+    ("first", "longest", "expected"),
+    [("86400", "1440", (86_400, 86_400)), ("3600", "1", (60, 60)), ("1", "15", (1, 900))],
+)
+def test_sign_in_waits_never_get_too_long(
+    monkeypatch: pytest.MonkeyPatch, first: str, longest: str, expected: tuple[int, int]
+) -> None:
+    monkeypatch.setenv("TALLYGATE_CONTROLPLANE_DATABASE_URL", "postgresql+asyncpg://db/tallygate")
+    monkeypatch.setenv("TALLYGATE_CONTROLPLANE_SIGN_IN_FIRST_WAIT_SECONDS", first)
+    monkeypatch.setenv("TALLYGATE_CONTROLPLANE_SIGN_IN_LONGEST_WAIT_MINUTES", longest)
+    delays = ControlplaneSettings().sign_in_delays(5)
+    assert (delays.first.total_seconds(), delays.longest.total_seconds()) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("SIGN_IN_FIRST_WAIT_SECONDS", "86401"), ("SIGN_IN_LONGEST_WAIT_MINUTES", "1441")],
+)
+def test_sign_in_waits_have_a_ceiling(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv("TALLYGATE_CONTROLPLANE_DATABASE_URL", "postgresql+asyncpg://db/tallygate")
+    monkeypatch.setenv(f"TALLYGATE_CONTROLPLANE_{name}", value)
+    with pytest.raises(ValidationError):
+        ControlplaneSettings()
 
 
 def test_secrets_from_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

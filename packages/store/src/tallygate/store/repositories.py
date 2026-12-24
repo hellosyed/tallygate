@@ -7,6 +7,7 @@ caller: open one on the engine, then make a scope on its connection.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, fields
 from datetime import timedelta
 from typing import TYPE_CHECKING, ClassVar, Final
@@ -496,6 +497,10 @@ class SignInAttempts(_Scoped):
         await self._execute(statement)
 
 
+LONGEST_WAIT = timedelta(days=1)
+"""No wait is longer: well inside what a Postgres interval can hold."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Delays:
     """How long a key waits after its failures: none for the first `free`, then `first`,
@@ -509,10 +514,20 @@ class Delays:
     def __post_init__(self) -> None:
         if self.free < 1:
             raise ValueError("allow at least one attempt without a wait")
+        if not timedelta(0) < self.first <= self.longest <= LONGEST_WAIT:
+            raise ValueError(f"waits must be above zero, first <= longest <= {LONGEST_WAIT}")
+
+    @property
+    def doublings(self) -> int:
+        """The most doublings that matter: after these, the wait is `longest`."""
+        return math.ceil(math.log2(self.longest / self.first))
 
     def after(self, failures: ColumnElement[int]) -> ColumnElement[timedelta]:
+        # Postgres works out both sides of `least`, so the exponent is capped first: the
+        # doubled wait stays under twice `longest`, however many failures there are.
+        exponent = func.least(failures - self.free - 1, self.doublings)
         doubled = func.make_interval(
-            0, 0, 0, 0, 0, 0, self.first.total_seconds() * func.power(2, failures - self.free - 1)
+            0, 0, 0, 0, 0, 0, self.first.total_seconds() * func.power(2, exponent)
         )
         return case(
             (failures <= self.free, literal(timedelta(0))),

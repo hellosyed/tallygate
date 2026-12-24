@@ -663,6 +663,67 @@ async def test_failed_sign_ins_wait_longer_and_longer(
             await users.signed_in(theirs.user.id, password_hash=newer)
 
 
+@pytest.mark.parametrize(
+    "delays",
+    [
+        # The defaults for an email and address, and for an address alone.
+        repositories.Delays(
+            free=5,
+            first=timedelta(seconds=1),
+            longest=timedelta(minutes=15),
+            forget_after=timedelta(days=1),
+        ),
+        repositories.Delays(
+            free=100,
+            first=timedelta(seconds=1),
+            longest=timedelta(minutes=15),
+            forget_after=timedelta(days=1),
+        ),
+        # The extremes the settings allow.
+        repositories.Delays(
+            free=1,
+            first=timedelta(seconds=1),
+            longest=timedelta(days=1),
+            forget_after=timedelta(days=1),
+        ),
+        repositories.Delays(
+            free=1,
+            first=timedelta(days=1),
+            longest=timedelta(days=1),
+            forget_after=timedelta(days=1),
+        ),
+    ],
+    ids=["pair", "address", "shortest first", "longest first"],
+)
+async def test_any_number_of_failures_waits_the_longest(
+    store: AsyncEngine, orgs: tuple[Org, Org], delays: repositories.Delays
+) -> None:
+    ours, _ = orgs
+    table = schema.sign_in_attempts
+    async with store.begin() as connection:
+        attempts = OrgScope(connection, ours.id).sign_in_attempts
+        for failures in (delays.free + delays.doublings, delays.free + 50, 1_100, 2_000_000_000):
+            key = secrets.token_bytes(32)
+            assert await attempts.reserve(key, delays) is None
+            await connection.execute(
+                update(table)
+                .where(table.c.org_id == ours.id, table.c.key_hmac == key)
+                .values(failures=failures, next_attempt_at=func.now()),
+                execution_options={guard.ORG_OPTION: ours.id},
+            )
+            assert await attempts.reserve(key, delays) is None
+            wait = await attempts.reserve(key, delays)
+            assert wait is not None
+            assert delays.longest - timedelta(seconds=5) < wait <= delays.longest, failures
+
+
+def test_waits_are_bounded() -> None:
+    day = timedelta(days=1)
+    for first, longest in ((timedelta(0), day), (day, timedelta(hours=1)), (day, 2 * day)):
+        with pytest.raises(ValueError, match="waits must be"):
+            repositories.Delays(free=1, first=first, longest=longest, forget_after=day)
+
+
 async def test_attempts_at_the_same_time_are_all_counted(
     store: AsyncEngine, orgs: tuple[Org, Org]
 ) -> None:
