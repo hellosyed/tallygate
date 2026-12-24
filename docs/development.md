@@ -21,7 +21,7 @@ Run `just` on its own to list every recipe.
 just dev
 ```
 
-This starts the [gateway](guides/gateway.md) on port 8080 with a fake provider behind it. Stop both with Ctrl+C.
+This starts the [gateway](guides/gateway.md) on port 8080 with a fake provider behind it, and prints a key to call it with. It needs no database: the gateway serves a snapshot made from `examples/config/local.yaml`. Stop both with Ctrl+C.
 
 ## Local infrastructure
 

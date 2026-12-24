@@ -38,7 +38,7 @@ async def gateway(
     current = Current(Client, CLOCK, build_runtime(snapshot, keyring, CLOCK))
     proxies = () if trusted is None else (ip_network(trusted),)
     authenticator = Authenticator(PEPPER, proxies, CLOCK)
-    app = Dataplane(current, max_request_bytes=10_000, authenticator=authenticator).app()
+    app = Dataplane(current, authenticator, max_request_bytes=10_000).app()
     transport = httpx2.ASGITransport(app=app, client=(peer, 1234))
     async with httpx2.AsyncClient(transport=transport, base_url="http://gateway.test") as client:
         yield client
@@ -150,14 +150,3 @@ async def test_ip_allowlist(
             headers["x-forwarded-for"] = forwarded
         answer = await client.get("/v1/models", headers=headers)
         assert answer.status_code == (200 if allowed else 403)
-
-
-async def test_without_an_authenticator_keys_are_needed() -> None:
-    keyring = crypto.Keyring.parse(crypto.generate_key())
-    snapshot = Snapshot.of(config(keyring, routes=ROUTES), 1)
-    current = Current(Client, CLOCK, build_runtime(snapshot, keyring, CLOCK))
-    app = Dataplane(current, max_request_bytes=1000).app()
-    transport = httpx2.ASGITransport(app=app, raise_app_exceptions=False)
-    async with httpx2.AsyncClient(transport=transport, base_url="http://gateway.test") as client:
-        answer = await client.get("/v1/models")
-        assert answer.status_code == 500

@@ -58,11 +58,11 @@ class Dataplane:
     def __init__(
         self,
         current: Current,
+        authenticator: Authenticator,
         *,
         max_request_bytes: int,
         clock: Clock | None = None,
         lifespan: Callable[[], AbstractAsyncContextManager[None]] | None = None,
-        authenticator: Authenticator | None = None,
     ) -> None:
         clock = clock or SystemClock()
         self._current = current
@@ -162,11 +162,7 @@ class Dataplane:
             ]
         return _json(to_json(ModelList(object="list", data=models)))
 
-    def _caller(self, runtime: Runtime, request: Request, use: Use) -> SnapshotKey | None:
-        if self._auth is None:
-            if runtime.authenticated:
-                raise GatewayError("The gateway cannot check keys.")
-            return None
+    def _caller(self, runtime: Runtime, request: Request, use: Use) -> SnapshotKey:
         return self._auth.check(runtime, request, use)
 
     async def _body(self, request: Request) -> bytes:

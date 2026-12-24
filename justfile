@@ -45,12 +45,9 @@ e2e *args:
 live *args:
     uv run pytest -m live {{ args }}
 
-# Run the gateway on port 8080 in front of a fake provider.
+# Run the gateway on port 8080 in front of a fake provider, and print a key for it.
 dev:
-    uv run tallygate fake-provider & trap "kill $!" EXIT; \
-    TALLYGATE_DATAPLANE_CONFIG_FILE=examples/config/local.yaml \
-    TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS=true \
-    uv run tallygate dataplane
+    uv run python scripts/dev.py
 
 # Measure how much time the gateway adds. Takes about seven minutes.
 load:

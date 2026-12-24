@@ -24,7 +24,7 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - End-to-end tests with the official OpenAI SDK.
 - Health endpoints, and an id on every response.
 - Streaming that cancels the provider's work when the client leaves, notices a stalled provider, and reports a failure before the first content as an ordinary error.
-- Data plane that serves chat completions, embeddings and the model list from a YAML file: `tallygate dataplane`.
+- Data plane that serves chat completions, embeddings and the model list: `tallygate dataplane`.
 - Limits on the number of messages and other parts in a request, checked before the request is read.
 - Adapter interface for providers, which other packages can implement and register through an entry point.
 - Provider types `vllm` and `ollama`. For these and for `openai_compatible`, answers with small mistakes in their format are repaired, and streams that end without `[DONE]` are accepted once they are finished.
@@ -49,7 +49,7 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Admin API endpoints for routes, policies and their bindings, rate limits and budgets. Team admins manage those on their team, its projects and keys.
 - `tallygate migrate`, `tallygate bootstrap`, which creates the first admin once, and `tallygate controlplane`. People can set their own password.
 - Config snapshots: the control plane compiles the store into one signed snapshot, with a version that only goes up, and serves it to gateways on an internal port with `ETag` and `If-None-Match`.
-- The gateway can serve from those snapshots: it polls for them, refuses any that are badly signed or older, swaps them without disturbing requests in flight, and keeps the last good one on disk to start from while the control plane is down.
-- With snapshots, the gateway checks gateway keys: their scopes, allowed routes, expiry and address allowlist. `/v1/models` lists only the routes a key may use.
+- The gateway serves from those snapshots: it polls for them, refuses any that are badly signed or older, swaps them without disturbing requests in flight, and keeps the last good one on disk to start from while the control plane is down.
+- The gateway checks gateway keys: their scopes, allowed routes, expiry and address allowlist. `/v1/models` lists only the routes a key may use.
 - With Redis, the control plane tells gateways as soon as something they serve changes, so a revoked key stops working within about two seconds instead of at the next poll.
 - `tallygate-sdk`, a typed asynchronous client for the admin API, generated from its OpenAPI description. CI fails when it is stale.

@@ -2,8 +2,7 @@
 
 The control plane serves the admin API at `/admin/v1`, for managing an organisation's users, teams, keys, models, routes, limits and budgets. Its OpenAPI description is at `/admin/v1/openapi.json`.
 
-!!! note
-    The gateway does not read what the admin API stores yet: it still serves the routes in its [config file](gateway.md). The admin API is ready to manage them, and the gateway will load them from it.
+Gateways serve what it holds: they fetch it from the control plane as signed snapshots ([ADR 0021](../adr/0021-config-snapshots.md)), and see each change within seconds. See [Run the gateway](gateway.md#config-from-the-control-plane).
 
 ## Starting it
 
