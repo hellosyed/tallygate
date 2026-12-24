@@ -28,9 +28,9 @@ The generator works on a copy of the description; `openapi.json` stays exactly w
 ### What is written by hand
 
 - `AdminClient` signs in with an admin token, and adds `every()`, which follows `nextCursor` through every page of a list.
-- A request sends only the fields the caller set, so a partial change leaves the rest as it is. A method that changes a resource takes `if_match`, the version last read.
+- A request sends only the fields the caller set. For a `PATCH`, the rest stays as it is. A `PUT` replaces a whole spec, so a field that is not set goes back to its default: to change one field, send the spec you read with that field changed. A method that changes a resource takes `if_match`, the version last read.
 - Every answer that is not a success raises `AdminApiError`, with the status, the error's type and its message, also when the answer is not the API's own, such as a proxy's error page.
-- Making a model with a misspelt field is an error, both for mypy and when the code runs. Reading an answer ignores fields the client does not know, so an older client keeps working with a newer API.
+- Making a model with a misspelt field is an error, both for mypy and when the code runs. Reading an answer ignores fields the client does not know, so an older client can still read a newer API. It cannot keep them: a spec it reads and puts back loses the fields it does not know.
 
 ## Consequences
 

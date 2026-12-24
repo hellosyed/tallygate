@@ -118,6 +118,13 @@ def test_a_misspelt_argument_is_refused() -> None:
     }
 
 
+async def test_a_redirected_delete_did_not_happen(server: Server, admin: AdminClient) -> None:
+    server.answers.append(httpx2.Response(301, headers={"location": "https://other.test/"}))
+    with pytest.raises(AdminApiError) as raised:
+        await admin.delete_team(uuid4())
+    assert raised.value.status == 301
+
+
 async def test_answers_may_have_more_fields(server: Server, admin: AdminClient) -> None:
     later = team("search") | {"later": True}
     later["spec"] = {"later": True}
@@ -136,6 +143,11 @@ async def test_answers_may_have_more_fields(server: Server, admin: AdminClient) 
         ),
         (httpx2.Response(502, text="<html>Bad gateway</html>"), "http_error", "<html>Bad gateway"),
         (httpx2.Response(500), "http_error", "no message"),
+        (
+            httpx2.Response(308, headers={"location": "https://elsewhere.test/"}),
+            "http_error",
+            "no message",
+        ),
     ],
 )
 async def test_errors(
