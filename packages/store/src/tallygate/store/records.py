@@ -16,6 +16,8 @@ from uuid import UUID
 from tallygate.store.schema import ORG_COLUMN
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy import RowMapping
 
 type Json = dict[str, object]
@@ -27,7 +29,8 @@ class Record:
     """A row of the store, without its organisation."""
 
     @classmethod
-    def from_row(cls, row: RowMapping) -> Self:
+    def from_row(cls, row: RowMapping | Mapping[str, object]) -> Self:
+        """A record from a row, or from a mapping of its column names to values."""
         values = dict(row)
         values.pop(ORG_COLUMN, None)
         return cls(**values)

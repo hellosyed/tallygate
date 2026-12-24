@@ -228,7 +228,7 @@ def test_a_provider_that_does_not_answer(client: httpx2.Client) -> None:
         (400, "application/json", b'{"error": {"code": "context_length_exceeded"}}', 400),
     ],
 )
-def test_a_provider_that_makes_no_sense(  # noqa: PLR0913, PLR0917
+def test_a_provider_that_makes_no_sense(
     client: httpx2.Client,
     upstream: tuple[Slot, str],
     path: str,

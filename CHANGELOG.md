@@ -44,3 +44,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Roles in the admin API (organisation admin, and team admin, member, viewer and billing), and an audit log of every change, readable at `GET /admin/v1/audit-events`.
 - Admin API endpoints for the organisation, users, teams and their members, and projects, with `ETag` and `If-Match` versions and cursor pagination.
 - Gateway keys and admin tokens: shown once and stored only as HMACs, with scopes, route and address limits, revocation, and rotation that keeps the old key working for a grace period.
+- Admin API endpoints for credentials, whose secrets are encrypted and never read back, and for providers and deployments with their prices.
