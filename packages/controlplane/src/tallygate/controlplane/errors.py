@@ -9,10 +9,30 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 
+from tallygate.controlplane.models import ApiModel
 from tallygate.store.repositories import NotFoundError, VersionConflictError
 
 if TYPE_CHECKING:
     from fastapi import FastAPI, Request
+
+
+class Problem(ApiModel):
+    type: str
+    """What went wrong, for programs: `not_found`, `conflict`, `invalid_request`."""
+    message: str
+    """What went wrong, for people."""
+
+
+class ErrorBody(ApiModel):
+    """The answer to every request that does not succeed."""
+
+    error: Problem
+
+
+RESPONSES: dict[int | str, dict[str, object]] = {
+    "4XX": {"model": ErrorBody, "description": "The request did not succeed"},
+}
+"""For the OpenAPI description. It also keeps FastAPI from describing a 422 of its own."""
 
 
 class ApiError(Exception):

@@ -47,3 +47,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Admin API endpoints for credentials, whose secrets are encrypted and never read back, and for providers and deployments with their prices.
 - Admin API endpoints for routes, policies and their bindings, rate limits and budgets. Team admins manage those on their team, its projects and keys.
 - `tallygate migrate`, `tallygate bootstrap`, which creates the first admin once, and `tallygate controlplane`. People can set their own password.
+- `tallygate-sdk`, a typed asynchronous client for the admin API, generated from its OpenAPI description. CI fails when it is stale.

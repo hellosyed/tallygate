@@ -21,6 +21,38 @@ tallygate controlplane
 
 Sign in with the printed password, then set your own with `POST /admin/v1/auth/password`.
 
+## The Python client
+
+`tallygate-sdk` has a method for each operation, and models for what they send and return:
+
+```python
+from functools import partial
+
+from tallygate.core.money import Money
+from tallygate.sdk import AdminApiError, AdminClient
+from tallygate.sdk.models import BudgetSpec, NewBudget, Scope
+
+async with AdminClient("https://tallygate.example.com", token) as admin:
+    budget = await admin.create_budget(
+        NewBudget(
+            name="search",
+            spec=BudgetSpec(
+                scope=Scope(team="search"), period="month", limit_usd=Money.from_usd(250)
+            ),
+        )
+    )
+    project_keys = partial(admin.list_keys, project_id=project_id)
+    async for key in admin.every(project_keys):
+        print(key.name, key.state)
+```
+
+- It signs in with an [admin token](#admin-tokens).
+- `every()` goes through every page of a list.
+- Methods that change a resource take `if_match=resource.version`.
+- An answer that is not a success raises `AdminApiError`, with `status`, `type` and `message`.
+
+The client is generated from this API's own description ([ADR 0020](../adr/0020-admin-api-client.md)), so it has the same fields and operations as the version it comes with.
+
 ## Errors
 
 Every answer that is not a success has the same shape:

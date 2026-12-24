@@ -15,6 +15,7 @@ members = ["packages/*"]
 dev = [
     "aiohttp>=3.14.5",
     "anyio>=4.16.0",
+    "datamodel-code-generator==0.116.0",
     "httpx2>=2.18.1",
     "hypothesis>=6.177.1",
     "import-linter>=2.18",
@@ -94,6 +95,8 @@ runtime-evaluated-base-classes = [
 "tests/load/**" = ["T201"]
 # Pydantic copies mutable defaults, but ruff only knows direct subclasses of BaseModel.
 "packages/config/src/tallygate/config/documents.py" = ["RUF012"]
+# Generated from the admin API, and Pydantic needs its annotations while it runs.
+"packages/sdk/src/tallygate/sdk/models.py" = ["RUF012", "TC003"]
 # Migrations are drafted by Alembic, which writes long SQL strings.
 "packages/store/src/tallygate/store/migrations/versions/**" = ["E501"]
 # FastAPI reads the annotations of request handlers and dependencies while the app runs, and
@@ -140,6 +143,7 @@ enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
 [tool.pydantic-mypy]
 init_typed = true
+init_forbid_extra = true
 
 [tool.pytest.ini_options]
 minversion = "9.0"

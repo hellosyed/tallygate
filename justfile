@@ -64,6 +64,10 @@ docs:
 docs-generate:
     uv run python scripts/generate_reference.py
 
+# Regenerate the admin API client from the admin API.
+sdk-generate:
+    uv run python scripts/generate_sdk.py
+
 # Serve the documentation with live reload.
 docs-serve:
     uv run --group docs mkdocs serve

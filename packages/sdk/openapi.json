@@ -1,0 +1,7001 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TallyGate admin API",
+    "version": "v1"
+  },
+  "paths": {
+    "/admin/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign In",
+        "description": "Start a session. The cookie is set, and the CSRF token is in the answer.",
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong email address or password"
+          }
+        }
+      }
+    },
+    "/admin/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign Out",
+        "description": "End this session. Admin tokens have no session to end.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/auth/password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Change Password",
+        "description": "Set your own password. Every one of your sessions ends, this one too: sign in again.\n\nA wrong current password counts towards locking the account, as at sign-in.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current password is wrong"
+          }
+        }
+      }
+    },
+    "/admin/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Me",
+        "description": "Who is calling, with the CSRF token of a session.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/org": {
+      "get": {
+        "tags": [
+          "organisation"
+        ],
+        "summary": "Get Organization",
+        "operationId": "get_organization",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Organization"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "organisation"
+        ],
+        "summary": "Update Organization",
+        "operationId": "update_organization",
+        "parameters": [
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Organization"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "List Users",
+        "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Create User",
+        "operationId": "create_user",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/users/{user_id}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Get User",
+        "operationId": "get_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Update User",
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/teams": {
+      "get": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "List Teams",
+        "description": "The teams you can see.",
+        "operationId": "list_teams",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "Create Team",
+        "operationId": "create_team",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTeam"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Team"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/teams/{team_id}": {
+      "get": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "Get Team",
+        "operationId": "get_team",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Team Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Team"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "Update Team",
+        "operationId": "update_team",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Team Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Team"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "Delete Team",
+        "description": "Only a team without projects, and without limits, budgets or policies that apply to it,\ncan be deleted. Its members and admin tokens go with it.",
+        "operationId": "delete_team",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Team Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/teams/{team_id}/members": {
+      "get": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "List Members",
+        "operationId": "list_members",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Team Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberList"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/teams/{team_id}/members/{user_id}": {
+      "put": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "Set Member",
+        "description": "Add a user to the team, or change their role in it.",
+        "operationId": "set_member",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Team Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRole"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "teams"
+        ],
+        "summary": "Remove Member",
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Team Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/projects": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Projects",
+        "description": "The projects you can see, of one team or of all.",
+        "operationId": "list_projects",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Teamid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Create Project",
+        "operationId": "create_project",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/projects/{project_id}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Project",
+        "operationId": "get_project",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Update Project",
+        "description": "Moving a project to another team needs the right role in both teams.",
+        "operationId": "update_project",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Delete Project",
+        "description": "Only a project without gateway keys, and without limits, budgets or policies that apply\nto it, can be deleted.",
+        "operationId": "delete_project",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/keys": {
+      "get": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "List Keys",
+        "description": "The keys you can see, of one project or of all.",
+        "operationId": "list_keys",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Projectid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "Create Key",
+        "description": "The answer holds the key's text, which is not shown again.",
+        "operationId": "create_key",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewKey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedKey"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/keys/{key_id}": {
+      "get": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "Get Key",
+        "operationId": "get_key",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Key"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "Update Key",
+        "operationId": "update_key",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Key"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/keys/{key_id}/revoke": {
+      "post": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "Revoke Key",
+        "description": "The key stops working at once. Revoking it again changes nothing more.",
+        "operationId": "revoke_key",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Key"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/keys/{key_id}/rotate": {
+      "post": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "Rotate Key",
+        "description": "A new key with the same settings, expiry included. The old one keeps working for the\ngrace period, or until it expires if that is sooner. Only an active key that has not been\nrotated yet can be rotated.",
+        "operationId": "rotate_key",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rotation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedKey"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/admin-tokens": {
+      "get": {
+        "tags": [
+          "admin tokens"
+        ],
+        "summary": "List Admin Tokens",
+        "operationId": "list_admin_tokens",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTokenPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin tokens"
+        ],
+        "summary": "Create Admin Token",
+        "description": "The answer holds the token's text, which is not shown again.",
+        "operationId": "create_admin_token",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAdminToken"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedAdminToken"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/admin-tokens/{token_id}": {
+      "get": {
+        "tags": [
+          "admin tokens"
+        ],
+        "summary": "Get Admin Token",
+        "operationId": "get_admin_token",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Token Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminToken"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/admin-tokens/{token_id}/revoke": {
+      "post": {
+        "tags": [
+          "admin tokens"
+        ],
+        "summary": "Revoke Admin Token",
+        "description": "The token stops working at once.",
+        "operationId": "revoke_admin_token",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Token Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminToken"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/credentials": {
+      "get": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "List Credentials",
+        "operationId": "list_credentials",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Create Credential",
+        "operationId": "create_credential",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCredential"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Credential"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/credentials/{credential_id}": {
+      "get": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Get Credential",
+        "operationId": "get_credential",
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Credential Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Credential"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Update Credential",
+        "description": "Replace the secret, sealed under a new data key.",
+        "operationId": "update_credential",
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Credential Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Credential"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Delete Credential",
+        "description": "Only a credential that no provider uses can be deleted.",
+        "operationId": "delete_credential",
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Credential Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/providers": {
+      "get": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "List Providers",
+        "operationId": "list_providers",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Create Provider",
+        "operationId": "create_provider",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProvider"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/providers/{provider_id}": {
+      "get": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Get Provider",
+        "operationId": "get_provider",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Update Provider",
+        "operationId": "update_provider",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Provider Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Delete Provider",
+        "description": "Only a provider without deployments can be deleted.",
+        "operationId": "delete_provider",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Provider Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/deployments": {
+      "get": {
+        "tags": [
+          "deployments"
+        ],
+        "summary": "List Deployments",
+        "operationId": "list_deployments",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Create Deployment",
+        "operationId": "create_deployment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDeployment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/deployments/{deployment_id}": {
+      "get": {
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Get Deployment",
+        "operationId": "get_deployment",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Deployment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Update Deployment",
+        "operationId": "update_deployment",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Deployment Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Delete Deployment",
+        "description": "Only a deployment that no route sends requests to can be deleted.",
+        "operationId": "delete_deployment",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Deployment Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/routes": {
+      "get": {
+        "tags": [
+          "routes"
+        ],
+        "summary": "List Routes",
+        "operationId": "list_routes",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutePage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "routes"
+        ],
+        "summary": "Create Route",
+        "operationId": "create_route",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRoute"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/routes/{route_id}": {
+      "get": {
+        "tags": [
+          "routes"
+        ],
+        "summary": "Get Route",
+        "operationId": "get_route",
+        "parameters": [
+          {
+            "name": "route_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Route Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "routes"
+        ],
+        "summary": "Update Route",
+        "operationId": "update_route",
+        "parameters": [
+          {
+            "name": "route_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Route Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "routes"
+        ],
+        "summary": "Delete Route",
+        "description": "Only a route without limits, budgets or policies that apply to it can be deleted.",
+        "operationId": "delete_route",
+        "parameters": [
+          {
+            "name": "route_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Route Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/policies": {
+      "get": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "List Policies",
+        "operationId": "list_policies",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Create Policy",
+        "operationId": "create_policy",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/policies/{policy_id}": {
+      "get": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Get Policy",
+        "operationId": "get_policy",
+        "parameters": [
+          {
+            "name": "policy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Policy Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Update Policy",
+        "operationId": "update_policy",
+        "parameters": [
+          {
+            "name": "policy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Policy Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Delete Policy",
+        "description": "Its bindings go with it.",
+        "operationId": "delete_policy",
+        "parameters": [
+          {
+            "name": "policy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Policy Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/rate-limits": {
+      "get": {
+        "tags": [
+          "rate limits"
+        ],
+        "summary": "List Rate Limits",
+        "description": "The rate limits you can see.",
+        "operationId": "list_rate_limits",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "rate limits"
+        ],
+        "summary": "Create Rate Limit",
+        "operationId": "create_rate_limit",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRateLimit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimit"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/rate-limits/{rate_limit_id}": {
+      "get": {
+        "tags": [
+          "rate limits"
+        ],
+        "summary": "Get Rate Limit",
+        "operationId": "get_rate_limit",
+        "parameters": [
+          {
+            "name": "rate_limit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rate Limit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimit"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "rate limits"
+        ],
+        "summary": "Update Rate Limit",
+        "operationId": "update_rate_limit",
+        "parameters": [
+          {
+            "name": "rate_limit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rate Limit Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateLimitChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimit"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "rate limits"
+        ],
+        "summary": "Delete Rate Limit",
+        "operationId": "delete_rate_limit",
+        "parameters": [
+          {
+            "name": "rate_limit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rate Limit Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/budgets": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "List Budgets",
+        "description": "The budgets you can see.",
+        "operationId": "list_budgets",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Create Budget",
+        "operationId": "create_budget",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBudget"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Budget"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/budgets/{budget_id}": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Get Budget",
+        "operationId": "get_budget",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Budget"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Update Budget",
+        "operationId": "update_budget",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Budget"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Delete Budget",
+        "operationId": "delete_budget",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `ETag` you last read. The change fails with 412 if it is old.",
+              "title": "If-Match"
+            },
+            "description": "The `ETag` you last read. The change fails with 412 if it is old."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/audit-events": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "List Audit Events",
+        "description": "Oldest first.",
+        "operationId": "list_audit_events",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `nextCursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "The most items in the page.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The most items in the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminToken": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prefix": {
+            "type": "string",
+            "title": "Prefix"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TokenRole"
+          },
+          "teamId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teamid"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokedat"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdby"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "title": "State"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "role",
+          "teamId",
+          "expiresAt",
+          "revokedAt",
+          "createdBy",
+          "state",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "AdminToken"
+      },
+      "AdminTokenPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminToken"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "AdminTokenPage"
+      },
+      "AuditEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "actorType": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin_token",
+              "system"
+            ],
+            "title": "Actortype"
+          },
+          "actorId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actorid"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "targetType": {
+            "type": "string",
+            "title": "Targettype"
+          },
+          "targetId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targetid"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "actorType",
+          "actorId",
+          "action",
+          "targetType",
+          "targetId",
+          "before",
+          "after",
+          "ip"
+        ],
+        "title": "AuditEvent"
+      },
+      "AuditEventPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "AuditEventPage"
+      },
+      "Backoff": {
+        "properties": {
+          "initialMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Initialms",
+            "description": "The wait before the second attempt. It doubles for each one after that.",
+            "default": 200
+          },
+          "maxMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Maxms",
+            "description": "The longest wait.",
+            "default": 2000
+          },
+          "jitter": {
+            "type": "string",
+            "enum": [
+              "full",
+              "none"
+            ],
+            "title": "Jitter",
+            "description": "`full` waits a random part of the time, so that clients do not retry in step.",
+            "default": "full"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Backoff"
+      },
+      "Binding": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope"
+        ],
+        "title": "Binding"
+      },
+      "BodyLogging": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "metadata",
+              "redacted",
+              "full"
+            ],
+            "title": "Mode",
+            "description": "How much of prompts and answers to store. `metadata` stores their sizes but no text, and\n`redacted` removes what the guardrails find.",
+            "default": "none"
+          },
+          "sampleRate": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Samplerate",
+            "description": "The share of requests to store, from 0 to 1.",
+            "default": 1.0
+          },
+          "ttlDays": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Ttldays",
+            "description": "Days until stored bodies are deleted.",
+            "default": 30
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BodyLogging"
+      },
+      "Budget": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/BudgetSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "Budget",
+        "description": "How much something can spend in a period."
+      },
+      "BudgetChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/BudgetSpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "BudgetChange"
+      },
+      "BudgetPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Budget"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "BudgetPage"
+      },
+      "BudgetSpec": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "What spends from the budget."
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Period",
+            "description": "How often the budget starts again."
+          },
+          "limitUsd": {
+            "$ref": "#/components/schemas/Usd"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "alert"
+            ],
+            "title": "Action",
+            "description": "At the limit: `block` refuses requests, `alert` only reports it.",
+            "default": "block"
+          },
+          "alertAt": {
+            "items": {
+              "type": "integer",
+              "maximum": 100.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Alertat",
+            "description": "The percentages of the limit to report.",
+            "default": [
+              50,
+              80,
+              100
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "description": "The IANA time zone in which a period starts at midnight.",
+            "default": "UTC"
+          },
+          "onStoreFailure": {
+            "$ref": "#/components/schemas/OnStoreFailure",
+            "description": "When Redis is unavailable: `fail_open` keeps serving with approximate local limits,\n`fail_closed` refuses requests.",
+            "default": "fail_open"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "period",
+          "limitUsd"
+        ],
+        "title": "BudgetSpec"
+      },
+      "Cache": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Answer identical requests from the cache.",
+            "default": false
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Ttlseconds",
+            "description": "How long an answer can be reused.",
+            "default": 300
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Cache"
+      },
+      "Capability": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "tools",
+          "vision",
+          "embeddings",
+          "json_schema"
+        ]
+      },
+      "Credential": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "const": "api_key",
+            "title": "Kind"
+          },
+          "kekId": {
+            "type": "string",
+            "title": "Kekid",
+            "description": "The key-encryption key its data key is wrapped with."
+          },
+          "rotatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotatedat",
+            "description": "When its secret was last replaced."
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "kekId",
+          "rotatedAt",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Credential"
+      },
+      "CredentialChange": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 1,
+            "format": "password",
+            "title": "Secret",
+            "description": "The new secret. Providers that use the credential switch to it.",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "title": "CredentialChange"
+      },
+      "CredentialPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Credential"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "CredentialPage"
+      },
+      "Deployment": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/DeploymentSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "Deployment",
+        "description": "A model at a provider, with its prices."
+      },
+      "DeploymentChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/DeploymentSpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "DeploymentChange"
+      },
+      "DeploymentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Deployment"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "DeploymentPage"
+      },
+      "DeploymentSpec": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Name",
+            "description": "The name of a Provider."
+          },
+          "upstreamModel": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Upstreammodel",
+            "description": "What the provider calls the model."
+          },
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Capabilities",
+            "description": "What the model can do. Requests that need more are not sent to it."
+          },
+          "contextWindow": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contextwindow",
+            "description": "The most tokens a request and its answer can have together."
+          },
+          "maxOutputTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxoutputtokens",
+            "description": "The most tokens an answer can have. Required for `chat`, because budgets reserve this much\nwhen a caller sets no limit."
+          },
+          "paramSupport": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "drop",
+                "reject"
+              ]
+            },
+            "type": "object",
+            "title": "Paramsupport",
+            "description": "What to do with request parameters, by name, where this model differs from what the\nprovider's adapter expects. `allow` sends a parameter, `drop` leaves it out and says so in the\nresponse, and `reject` refuses the request. `forced_tool_choice` and `prefill` stand for\nmaking the model call a tool, and for a last message from the assistant to continue.",
+            "default": {}
+          },
+          "pricing": {
+            "$ref": "#/components/schemas/PricingSpec"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Tags",
+            "description": "Your own labels, such as a region.",
+            "default": []
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "upstreamModel",
+          "capabilities",
+          "pricing"
+        ],
+        "title": "DeploymentSpec"
+      },
+      "ErrorBody": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/Problem"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorBody",
+        "description": "The answer to every request that does not succeed."
+      },
+      "ErrorClassName": {
+        "type": "string",
+        "enum": [
+          "rate_limited",
+          "overloaded",
+          "timeout",
+          "server_error",
+          "auth_error",
+          "bad_request",
+          "content_filtered",
+          "context_length"
+        ],
+        "title": "ErrorClass",
+        "description": "What went wrong at a provider. Retries and fallbacks depend on this, never on a status."
+      },
+      "HeaderName": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+      },
+      "HeaderValue": {
+        "type": "string",
+        "pattern": "^[\\x20-\\x7e]*$"
+      },
+      "IssuedAdminToken": {
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/AdminToken"
+          },
+          "secret": {
+            "type": "string",
+            "title": "Secret",
+            "description": "The whole token, to send as `Authorization: Bearer ...`. It is not shown again."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "secret"
+        ],
+        "title": "IssuedAdminToken"
+      },
+      "IssuedKey": {
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "secret": {
+            "type": "string",
+            "title": "Secret",
+            "description": "The whole key, to send as `Authorization: Bearer ...`. It is not shown again."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "secret"
+        ],
+        "title": "IssuedKey"
+      },
+      "JsonValue": {},
+      "Key": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prefix": {
+            "type": "string",
+            "title": "Prefix",
+            "description": "The part of the key after `tg-live-` and before `_`, which identifies it in logs."
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Projectid"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/KeyScope"
+            },
+            "type": "array",
+            "title": "Scopes"
+          },
+          "allowedRoutes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowedroutes",
+            "description": "The routes the key may use. Empty for every route."
+          },
+          "ipAllowlist": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ipallowlist",
+            "description": "The addresses the key may be used from. Empty for anywhere."
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokedat"
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastusedat"
+          },
+          "rotatedFromId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotatedfromid",
+            "description": "The key that this one replaced."
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdby"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "title": "State"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "projectId",
+          "scopes",
+          "allowedRoutes",
+          "ipAllowlist",
+          "expiresAt",
+          "revokedAt",
+          "lastUsedAt",
+          "rotatedFromId",
+          "createdBy",
+          "state",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Key"
+      },
+      "KeyChange": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KeyScope"
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
+          },
+          "allowedRoutes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Name"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowedroutes"
+          },
+          "ipAllowlist": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ipallowlist"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "KeyChange",
+        "description": "Only the fields given change."
+      },
+      "KeyPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Key"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "KeyPage"
+      },
+      "KeyScope": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "embeddings",
+          "models:read"
+        ]
+      },
+      "LongContextSpec": {
+        "properties": {
+          "aboveInputTokens": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Aboveinputtokens",
+            "description": "The higher prices apply when the input is more than this many tokens. Cached tokens and\ncache writes count. Write the number from the provider's price list: for \"up to 272,000\"\nand for \"over 272,000\", write 272000."
+          },
+          "prices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatesSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The prices above the threshold. Leave them out if you know the provider charges more\nbut not how much: such requests then cannot be priced."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "aboveInputTokens"
+        ],
+        "title": "LongContextSpec",
+        "description": "Higher prices for the whole request once its input is longer than a threshold."
+      },
+      "Me": {
+        "properties": {
+          "actorType": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin_token"
+            ],
+            "title": "Actortype"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "For people only."
+          },
+          "orgAdmin": {
+            "type": "boolean",
+            "title": "Orgadmin"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/TeamRole"
+            },
+            "type": "array",
+            "title": "Teams"
+          },
+          "csrfToken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csrftoken",
+            "description": "For sessions only: send it in `x-tallygate-csrf` with every change."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "actorType",
+          "id",
+          "name",
+          "email",
+          "orgAdmin",
+          "teams",
+          "csrfToken"
+        ],
+        "title": "Me",
+        "description": "Who is calling."
+      },
+      "Member": {
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Userid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member",
+              "viewer",
+              "billing"
+            ],
+            "title": "Role"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "role",
+          "version"
+        ],
+        "title": "Member"
+      },
+      "MemberList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "MemberList"
+      },
+      "MemberRole": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member",
+              "viewer",
+              "billing"
+            ],
+            "title": "Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "MemberRole"
+      },
+      "Name": {
+        "type": "string",
+        "maxLength": 63,
+        "minLength": 1,
+        "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+      },
+      "NewAdminToken": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TokenRole"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The team the role is in. Needed for every role but `org_admin`, which has none."
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "role"
+        ],
+        "title": "NewAdminToken"
+      },
+      "NewBudget": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/BudgetSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewBudget"
+      },
+      "NewCredential": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "kind": {
+            "type": "string",
+            "const": "api_key",
+            "title": "Kind",
+            "default": "api_key"
+          },
+          "secret": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 1,
+            "format": "password",
+            "title": "Secret",
+            "description": "Written, never read back.",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "secret"
+        ],
+        "title": "NewCredential"
+      },
+      "NewDeployment": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/DeploymentSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewDeployment"
+      },
+      "NewKey": {
+        "properties": {
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/KeyScope"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Scopes"
+          },
+          "allowedRoutes": {
+            "items": {
+              "$ref": "#/components/schemas/Name"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Allowedroutes",
+            "description": "Names of routes. Empty for every route."
+          },
+          "ipAllowlist": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Ipallowlist",
+            "description": "Addresses or networks, such as `10.0.0.0/8`. Empty for anywhere."
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Projectid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "projectId",
+          "name"
+        ],
+        "title": "NewKey"
+      },
+      "NewPolicy": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PolicySpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewPolicy"
+      },
+      "NewProject": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ProjectSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewProject"
+      },
+      "NewProvider": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ProviderSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewProvider"
+      },
+      "NewRateLimit": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/RateLimitSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewRateLimit"
+      },
+      "NewRoute": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/RouteSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewRoute"
+      },
+      "NewTeam": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Lower-case letters, digits, dashes and dots. It cannot be changed later."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/TeamSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "NewTeam"
+      },
+      "NewUser": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "minLength": 3,
+            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 12,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password",
+            "description": "At least 12 characters. Without it, the user cannot sign in until one is set."
+          },
+          "orgAdmin": {
+            "type": "boolean",
+            "title": "Orgadmin",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "name"
+        ],
+        "title": "NewUser"
+      },
+      "OnStoreFailure": {
+        "type": "string",
+        "enum": [
+          "fail_open",
+          "fail_closed"
+        ]
+      },
+      "Organization": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Organization"
+      },
+      "OrganizationChange": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "OrganizationChange"
+      },
+      "PasswordChange": {
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "format": "password",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "newPassword": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 12,
+            "format": "password",
+            "title": "Newpassword",
+            "description": "At least 12 characters.",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "title": "PasswordChange"
+      },
+      "PluginName": {
+        "type": "string",
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "Policy": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PolicySpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "Policy",
+        "description": "A plugin, such as a guardrail, with its settings and where it applies."
+      },
+      "PolicyChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/PolicySpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "PolicyChange"
+      },
+      "PolicyPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Policy"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "PolicyPage"
+      },
+      "PolicySpec": {
+        "properties": {
+          "plugin": {
+            "$ref": "#/components/schemas/PluginName",
+            "description": "The name of an installed plugin."
+          },
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Config",
+            "description": "Settings for the plugin, which checks them itself. Do not put secrets here.",
+            "default": {}
+          },
+          "order": {
+            "type": "integer",
+            "title": "Order",
+            "description": "Policies with lower numbers run first.",
+            "default": 100
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/Binding"
+            },
+            "type": "array",
+            "title": "Bindings",
+            "description": "Where the policy applies. Without any, it does nothing.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plugin"
+        ],
+        "title": "PolicySpec"
+      },
+      "PricingSpec": {
+        "properties": {
+          "inputUsdPerMillion": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "Per million input tokens."
+          },
+          "outputUsdPerMillion": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "Per million output tokens, including reasoning. Write 0 for embeddings."
+          },
+          "cachedInputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens read from the provider's prompt cache. Without it, they cost the\nsame as other input."
+          },
+          "cacheWriteUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens written to the provider's prompt cache for its shortest\nlifetime. Without it, they cost the same as other input, which is too low for providers\nthat charge extra."
+          },
+          "cacheWriteLongUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens written to the prompt cache for a longer lifetime, such as one\nhour. Without it, a request that writes them cannot be priced."
+          },
+          "audioInputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million audio input tokens. Without it, a request with audio cannot be priced."
+          },
+          "audioOutputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million audio output tokens. Without it, a spoken answer cannot be priced."
+          },
+          "requestUsd": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "A fixed fee for every request.",
+            "default": "0"
+          },
+          "longContext": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LongContextSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serviceTiers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ServiceTierSpec"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ServiceTierName"
+            },
+            "type": "object",
+            "title": "Servicetiers",
+            "description": "Prices for the provider's other service tiers, such as `flex` or `priority`, by the name\nit reports in its answers. Each replaces all of the prices above. Answers from a tier that\nis not listed cannot be priced.",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputUsdPerMillion",
+          "outputUsdPerMillion"
+        ],
+        "title": "PricingSpec",
+        "description": "What a deployment charges, in US dollars. Write 0 if something is free.\n\nWhere these prices cannot tell what a request costs, the request cannot be priced. It is\nnever recorded as cheaper than it was."
+      },
+      "Problem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "description": "What went wrong, for programs: `not_found`, `conflict`, `invalid_request`."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "What went wrong, for people."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "message"
+        ],
+        "title": "Problem"
+      },
+      "Project": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ProjectSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "Project",
+        "description": "An application. Gateway keys belong to a project."
+      },
+      "ProjectChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/ProjectSpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "ProjectChange"
+      },
+      "ProjectPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "ProjectPage"
+      },
+      "ProjectSpec": {
+        "properties": {
+          "team": {
+            "$ref": "#/components/schemas/Name",
+            "description": "The name of the Team that owns the project."
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname",
+            "description": "Shown in the console in place of the name."
+          },
+          "bodyLogging": {
+            "$ref": "#/components/schemas/BodyLogging",
+            "default": {
+              "mode": "none",
+              "sampleRate": 1.0,
+              "ttlDays": 30
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "team"
+        ],
+        "title": "ProjectSpec"
+      },
+      "Provider": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ProviderSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "Provider",
+        "description": "An account with a model provider, or a model server of your own."
+      },
+      "ProviderChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/ProviderSpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "ProviderChange"
+      },
+      "ProviderPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "ProviderPage"
+      },
+      "ProviderSettings": {
+        "properties": {
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization",
+            "description": "Sent to OpenAI as the `OpenAI-Organization` header."
+          },
+          "apiVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apiversion",
+            "description": "Sent to Anthropic as the `anthropic-version` header."
+          },
+          "extraHeaders": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HeaderValue"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/HeaderName"
+            },
+            "type": "object",
+            "title": "Extraheaders",
+            "description": "Added to every request. Headers that carry credentials are refused.",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProviderSettings"
+      },
+      "ProviderSpec": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Type",
+            "description": "The adapter to use: `openai`, `anthropic`, `vllm`, `ollama`, `openai_compatible`, `fake`, or\nthe name of one that an installed package adds."
+          },
+          "baseUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseurl",
+            "description": "Where to send requests. Required for `vllm`, `openai_compatible` and `fake`; others know\ntheir own."
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of a Credential. Leave it out for servers that need none."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProviderSettings",
+            "default": {
+              "extraHeaders": {}
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "ProviderSpec"
+      },
+      "RateLimit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/RateLimitSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "RateLimit",
+        "description": "How fast something can send requests."
+      },
+      "RateLimitChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/RateLimitSpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "RateLimitChange"
+      },
+      "RateLimitPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RateLimit"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "RateLimitPage"
+      },
+      "RateLimitSpec": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "What shares the limit."
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Count only requests to this route."
+          },
+          "requestsPerMinute": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestsperminute"
+          },
+          "inputTokensPerMinute": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputtokensperminute"
+          },
+          "outputTokensPerMinute": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputtokensperminute"
+          },
+          "maxConcurrent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxconcurrent",
+            "description": "The most requests in progress at the same time."
+          },
+          "onStoreFailure": {
+            "$ref": "#/components/schemas/OnStoreFailure",
+            "description": "When Redis is unavailable: `fail_open` applies approximate local limits, `fail_closed`\nrefuses requests.",
+            "default": "fail_open"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope"
+        ],
+        "title": "RateLimitSpec",
+        "description": "Set at least one of the four limits."
+      },
+      "RatesSpec": {
+        "properties": {
+          "inputUsdPerMillion": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "Per million input tokens."
+          },
+          "outputUsdPerMillion": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "Per million output tokens, including reasoning. Write 0 for embeddings."
+          },
+          "cachedInputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens read from the provider's prompt cache. Without it, they cost the\nsame as other input."
+          },
+          "cacheWriteUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens written to the provider's prompt cache for its shortest\nlifetime. Without it, they cost the same as other input, which is too low for providers\nthat charge extra."
+          },
+          "cacheWriteLongUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens written to the prompt cache for a longer lifetime, such as one\nhour. Without it, a request that writes them cannot be priced."
+          },
+          "audioInputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million audio input tokens. Without it, a request with audio cannot be priced."
+          },
+          "audioOutputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million audio output tokens. Without it, a spoken answer cannot be priced."
+          },
+          "requestUsd": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "A fixed fee for every request.",
+            "default": "0"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputUsdPerMillion",
+          "outputUsdPerMillion"
+        ],
+        "title": "RatesSpec",
+        "description": "Prices in US dollars. Write 0 if something is free."
+      },
+      "Retry": {
+        "properties": {
+          "maxAttempts": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Maxattempts",
+            "description": "The most attempts for one request over all targets, including the first.",
+            "default": 3
+          },
+          "retryOn": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorClassName"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Retryon",
+            "description": "The kinds of failure worth another attempt.",
+            "default": [
+              "rate_limited",
+              "overloaded",
+              "timeout",
+              "server_error"
+            ]
+          },
+          "backoff": {
+            "$ref": "#/components/schemas/Backoff",
+            "default": {
+              "initialMs": 200,
+              "maxMs": 2000,
+              "jitter": "full"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Retry"
+      },
+      "Rotation": {
+        "properties": {
+          "graceHours": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 720.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gracehours",
+            "description": "How long the old key keeps working. The control plane's setting when left out."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Rotation"
+      },
+      "Route": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/RouteSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "Route",
+        "description": "A name that requests ask for, and the deployments that can answer it."
+      },
+      "RouteChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/RouteSpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "RouteChange"
+      },
+      "RoutePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "RoutePage"
+      },
+      "RouteSpec": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "priority",
+              "weighted"
+            ],
+            "title": "Strategy",
+            "description": "How to choose among the targets.",
+            "default": "priority"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Targets",
+            "description": "The deployments that can answer. Each can be listed once."
+          },
+          "retry": {
+            "$ref": "#/components/schemas/Retry",
+            "default": {
+              "maxAttempts": 3,
+              "retryOn": [
+                "rate_limited",
+                "overloaded",
+                "timeout",
+                "server_error"
+              ],
+              "backoff": {
+                "initialMs": 200,
+                "jitter": "full",
+                "maxMs": 2000
+              }
+            }
+          },
+          "timeouts": {
+            "$ref": "#/components/schemas/Timeouts",
+            "default": {
+              "connectMs": 2000,
+              "firstByteMs": 30000,
+              "idleMs": 60000,
+              "totalMs": 300000
+            }
+          },
+          "cache": {
+            "$ref": "#/components/schemas/Cache",
+            "default": {
+              "enabled": false,
+              "ttlSeconds": 300
+            }
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "targets"
+        ],
+        "title": "RouteSpec"
+      },
+      "Scope": {
+        "properties": {
+          "org": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org",
+            "description": "`true` for the whole organisation."
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of a team."
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of a project."
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of a route."
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9]{8}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key",
+            "description": "The public prefix of a gateway key: the 8 characters after `tg-live-`."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "maxProperties": 1,
+        "minProperties": 1,
+        "title": "Scope",
+        "description": "What something applies to. Set exactly one field."
+      },
+      "ServiceTierName": {
+        "type": "string",
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "ServiceTierSpec": {
+        "properties": {
+          "inputUsdPerMillion": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "Per million input tokens."
+          },
+          "outputUsdPerMillion": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "Per million output tokens, including reasoning. Write 0 for embeddings."
+          },
+          "cachedInputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens read from the provider's prompt cache. Without it, they cost the\nsame as other input."
+          },
+          "cacheWriteUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens written to the provider's prompt cache for its shortest\nlifetime. Without it, they cost the same as other input, which is too low for providers\nthat charge extra."
+          },
+          "cacheWriteLongUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million input tokens written to the prompt cache for a longer lifetime, such as one\nhour. Without it, a request that writes them cannot be priced."
+          },
+          "audioInputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million audio input tokens. Without it, a request with audio cannot be priced."
+          },
+          "audioOutputUsdPerMillion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per million audio output tokens. Without it, a spoken answer cannot be priced."
+          },
+          "requestUsd": {
+            "$ref": "#/components/schemas/Usd",
+            "description": "A fixed fee for every request.",
+            "default": "0"
+          },
+          "longContext": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LongContextSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputUsdPerMillion",
+          "outputUsdPerMillion"
+        ],
+        "title": "ServiceTierSpec"
+      },
+      "SignIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "format": "password",
+            "title": "Password",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "SignIn"
+      },
+      "Target": {
+        "properties": {
+          "deployment": {
+            "$ref": "#/components/schemas/Name",
+            "description": "The name of a Deployment."
+          },
+          "priority": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Priority",
+            "description": "For the `priority` strategy: lower numbers first, equal numbers in the order listed.",
+            "default": 1
+          },
+          "weight": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Weight",
+            "description": "For the `weighted` strategy: this target's share of traffic, relative to the others.",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "deployment"
+        ],
+        "title": "Target"
+      },
+      "Team": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/TeamSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "spec"
+        ],
+        "title": "Team",
+        "description": "A group of people who share projects, budgets and limits."
+      },
+      "TeamChange": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/TeamSpec",
+            "description": "The whole new spec, which replaces the old one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "TeamChange"
+      },
+      "TeamPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Team"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "TeamPage"
+      },
+      "TeamRole": {
+        "properties": {
+          "teamId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Teamid"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "teamId",
+          "role"
+        ],
+        "title": "TeamRole"
+      },
+      "TeamSpec": {
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname",
+            "description": "Shown in the console in place of the name."
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Labels",
+            "description": "Your own labels, such as a cost centre.",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TeamSpec"
+      },
+      "Timeouts": {
+        "properties": {
+          "connectMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Connectms",
+            "description": "To open a connection to the provider.",
+            "default": 2000
+          },
+          "firstByteMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Firstbytems",
+            "description": "Until the provider starts to answer.",
+            "default": 30000
+          },
+          "idleMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Idlems",
+            "description": "Between two chunks of a stream.",
+            "default": 60000
+          },
+          "totalMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Totalms",
+            "description": "For the whole request, including retries.",
+            "default": 300000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Timeouts"
+      },
+      "TokenRole": {
+        "type": "string",
+        "enum": [
+          "org_admin",
+          "admin",
+          "member",
+          "viewer",
+          "billing"
+        ]
+      },
+      "Usd": {
+        "anyOf": [
+          {
+            "type": "number",
+            "maximum": 1000000000.0,
+            "minimum": 0.0
+          },
+          {
+            "type": "string",
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,6})?$"
+          }
+        ]
+      },
+      "User": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "orgAdmin": {
+            "type": "boolean",
+            "title": "Orgadmin"
+          },
+          "hasPassword": {
+            "type": "boolean",
+            "title": "Haspassword",
+            "description": "Whether the user can sign in with a password."
+          },
+          "disabled": {
+            "type": "boolean",
+            "title": "Disabled"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "description": "Whether too many wrong passwords have locked the account for now."
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "orgAdmin",
+          "hasPassword",
+          "disabled",
+          "locked",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "User"
+      },
+      "UserChange": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "orgAdmin": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orgadmin"
+          },
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled",
+            "description": "Disabling a user also ends their sessions."
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 12,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password",
+            "description": "A new password. It ends the user's sessions and unlocks the account."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UserChange",
+        "description": "Only the fields given change."
+      },
+      "UserPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/User"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor",
+            "description": "Pass it as `cursor` for the next page. `null` on the last page."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "UserPage"
+      }
+    }
+  }
+}
