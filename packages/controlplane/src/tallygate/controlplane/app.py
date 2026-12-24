@@ -6,7 +6,7 @@ from typing import Final
 
 from fastapi import APIRouter, FastAPI
 
-from tallygate.controlplane import auth, errors
+from tallygate.controlplane import audit_events, auth, errors
 from tallygate.controlplane.context import Services
 
 PREFIX: Final = "/admin/v1"
@@ -24,5 +24,6 @@ def create_app(services: Services) -> FastAPI:
     errors.install(app)
     api = APIRouter(prefix=PREFIX)
     api.include_router(auth.router)
+    api.include_router(audit_events.router)
     app.include_router(api)
     return app
