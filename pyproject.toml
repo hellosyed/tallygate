@@ -95,8 +95,15 @@ runtime-evaluated-base-classes = [
 "packages/config/src/tallygate/config/documents.py" = ["RUF012"]
 # Migrations are drafted by Alembic, which writes long SQL strings.
 "packages/store/src/tallygate/store/migrations/versions/**" = ["E501"]
-# FastAPI reads the annotations of request handlers and dependencies while the app runs.
-"packages/controlplane/src/tallygate/controlplane/**" = ["TC001", "TC002", "TC003"]
+# FastAPI reads the annotations of request handlers and dependencies while the app runs, and
+# a handler takes one parameter for each thing it needs from the request.
+"packages/controlplane/src/tallygate/controlplane/**" = [
+    "TC001",
+    "TC002",
+    "TC003",
+    "PLR0913",
+    "PLR0917",
+]
 
 [tool.mypy]
 strict = true

@@ -42,3 +42,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Envelope encryption for provider credentials: a data key per credential, wrapped by a key-encryption key from an environment variable or a file, with rotation that re-wraps data keys only.
 - Admin API sign-in: password sessions with CSRF tokens, admin tokens for automation, and accounts that lock after repeated wrong passwords.
 - Roles in the admin API (organisation admin, and team admin, member, viewer and billing), and an audit log of every change, readable at `GET /admin/v1/audit-events`.
+- Admin API endpoints for the organisation, users, teams and their members, and projects, with `ETag` and `If-Match` versions and cursor pagination.

@@ -10,7 +10,7 @@ from fastapi import APIRouter
 from pydantic import JsonValue
 
 from tallygate.controlplane.models import ApiModel
-from tallygate.controlplane.pages import DEFAULT_LIMIT, Cursor, Limit, Page, page
+from tallygate.controlplane.pages import DEFAULT_LIMIT, Cursor, Limit, Page, paged
 from tallygate.controlplane.roles import Access, allow
 from tallygate.store import records
 
@@ -28,6 +28,10 @@ class AuditEvent(ApiModel):
     before: dict[str, JsonValue] | None
     after: dict[str, JsonValue] | None
     ip: str | None
+
+
+class AuditEventPage(Page[AuditEvent]):
+    pass
 
 
 def _event(row: records.AuditEvent) -> AuditEvent:
@@ -52,7 +56,8 @@ async def list_audit_events(
     access: Annotated[Access, allow("read", "audit")],
     cursor: Cursor = None,
     limit: Limit = DEFAULT_LIMIT,
-) -> Page[AuditEvent]:
+) -> AuditEventPage:
     """Oldest first."""
     rows = await access.scope.audit_log.list(after=cursor, limit=limit)
-    return page(rows, limit, _event, lambda row: row.id)
+    items, next_cursor = paged(rows, limit, _event, lambda row: row.id)
+    return AuditEventPage(items=items, next_cursor=next_cursor)
