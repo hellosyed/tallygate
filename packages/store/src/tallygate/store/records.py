@@ -69,6 +69,9 @@ class User(Changes):
     oidc_subject: str | None = None
     is_org_admin: bool = False
     disabled_at: datetime | None = None
+    failed_logins: int = 0
+    """Wrong passwords since the last good one."""
+    locked_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -129,6 +132,20 @@ class AdminToken(Changes):
     expires_at: datetime | None = None
     revoked_at: datetime | None = None
     last_used_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Session(Record):
+    """A person signed in. The cookie holds the id and a secret; only HMACs are kept."""
+
+    id: UUID
+    user_id: UUID
+    secret_hmac: bytes
+    csrf_hmac: bytes
+    expires_at: datetime
+    created_at: datetime | None = None
+    last_seen_at: datetime | None = None
+    ended_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

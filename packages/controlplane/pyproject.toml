@@ -6,6 +6,11 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
+    "anyio>=4.16.0",
+    "argon2-cffi>=25.1.0",
+    "fastapi>=0.168.4",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
     "tallygate-config",
     "tallygate-core",
     "tallygate-events",

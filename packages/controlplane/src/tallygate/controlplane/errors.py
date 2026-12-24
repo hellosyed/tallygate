@@ -1,0 +1,76 @@
+"""Errors of the admin API, all in one shape: `{"error": {"type": ..., "message": ...}}`."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from tallygate.store.repositories import NotFoundError, VersionConflictError
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI, Request
+
+
+class ApiError(Exception):
+    """An answer other than success. Raising it also undoes the request's changes."""
+
+    def __init__(self, status: int, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.kind = kind
+        self.message = message
+
+
+def not_found(what: str = "resource") -> ApiError:
+    return ApiError(404, "not_found", f"no such {what}")
+
+
+def forbidden() -> ApiError:
+    return ApiError(403, "forbidden", "your role does not allow this")
+
+
+def error_response(status: int, kind: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"type": kind, "message": message}}, status_code=status)
+
+
+async def _api_error(_request: Request, error: Exception) -> JSONResponse:
+    if not isinstance(error, ApiError):
+        raise error
+    return error_response(error.status, error.kind, error.message)
+
+
+async def _http_error(_request: Request, error: Exception) -> JSONResponse:
+    if not isinstance(error, HTTPException):
+        raise error
+    return error_response(error.status_code, "http_error", str(error.detail))
+
+
+async def _invalid(_request: Request, error: Exception) -> JSONResponse:
+    if not isinstance(error, RequestValidationError):
+        raise error
+    problems = "; ".join(
+        f"{'.'.join(str(part) for part in problem['loc'])}: {problem['msg']}"
+        for problem in error.errors()
+    )
+    return error_response(422, "invalid_request", problems)
+
+
+async def _not_found(_request: Request, error: Exception) -> JSONResponse:
+    del error  # Its message names a table and an id, which the caller does not need.
+    return error_response(404, "not_found", "no such resource")
+
+
+async def _conflict(_request: Request, error: Exception) -> JSONResponse:
+    del error
+    return error_response(412, "version_conflict", "it has changed since that version")
+
+
+def install(app: FastAPI) -> None:
+    app.add_exception_handler(ApiError, _api_error)
+    app.add_exception_handler(HTTPException, _http_error)
+    app.add_exception_handler(RequestValidationError, _invalid)
+    app.add_exception_handler(NotFoundError, _not_found)
+    app.add_exception_handler(VersionConflictError, _conflict)

@@ -16,3 +16,21 @@ The process that serves `/v1/*`, started with `tallygate dataplane`.
 | `TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS` | boolean | `false` | Allow providers at private addresses, such as a model server in the same network. Link-local and cloud metadata addresses are refused either way. |
 | `TALLYGATE_DATAPLANE_MAX_REQUEST_BYTES` | integer, 1 or more | `33554432` | The largest request body to accept. Larger ones get a 413 error. |
 | `TALLYGATE_DATAPLANE_MAX_CONNECTIONS` | integer, 1 or more | `1000` | The most connections to open to one provider. Each request in progress uses one. |
+
+## Control plane
+
+The process that serves the admin API, started with `tallygate controlplane`.
+
+| Variable | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `TALLYGATE_CONTROLPLANE_DATABASE_URL` | string | required | Where Postgres is, as `postgresql+asyncpg://user:password@host:port/database`. |
+| `TALLYGATE_CONTROLPLANE_HOST` | string | `127.0.0.1` | The address to listen on. |
+| `TALLYGATE_CONTROLPLANE_PORT` | integer, 1 or more | `8081` | The port to listen on. |
+| `TALLYGATE_CONTROLPLANE_PEPPER_FILE` | string or nothing | `null` | A file with the pepper. Without it, the pepper is read from `TALLYGATE_PEPPER`. |
+| `TALLYGATE_CONTROLPLANE_KEK_FILE` | string or nothing | `null` | A file with the key-encryption keys, newest first. Without it, they are read from `TALLYGATE_KEK`. |
+| `TALLYGATE_CONTROLPLANE_SESSION_HOURS` | integer, 1 or more | `8` | How long a session lasts at most. |
+| `TALLYGATE_CONTROLPLANE_SESSION_IDLE_MINUTES` | integer, 1 or more | `60` | How long a session lasts without being used. |
+| `TALLYGATE_CONTROLPLANE_LOCK_AFTER` | integer, 1 or more | `5` | Wrong passwords in a row that lock an account. |
+| `TALLYGATE_CONTROLPLANE_LOCK_MINUTES` | integer, 1 or more | `15` | How long a locked account stays locked. |
+| `TALLYGATE_CONTROLPLANE_KEY_ROTATION_HOURS` | integer, 1 or more | `24` | How long a rotated gateway key keeps working, unless the request says otherwise. |
+| `TALLYGATE_CONTROLPLANE_SECURE_COOKIES` | boolean | `true` | Send the session cookie over HTTPS only. Turn off only for a local test without TLS. |

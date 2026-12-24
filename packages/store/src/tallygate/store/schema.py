@@ -167,11 +167,15 @@ users = Table(
     Column("oidc_subject", Text),
     Column("is_org_admin", Boolean, nullable=False, server_default=text("false")),
     Column("disabled_at", DateTime(timezone=True)),
+    # Wrong passwords since the last good one.
+    Column("failed_logins", Integer, nullable=False, server_default=text("0")),
+    Column("locked_until", DateTime(timezone=True)),
     *_changes(),
     _org_reference(),
     _referable(),
     # Unique regardless of case, without an index on an expression.
     CheckConstraint("email = lower(email) AND email LIKE '%_@_%'", "email"),
+    _not_negative("failed_logins"),
 )
 
 teams = Table(
@@ -279,6 +283,26 @@ admin_tokens = Table(
         "role",
     ),
 )
+
+sessions = Table(
+    "sessions",
+    metadata,
+    _id(),
+    _org(),
+    Column("user_id", UUID(as_uuid=True), nullable=False),
+    Column("secret_hmac", LargeBinary, nullable=False),
+    Column("csrf_hmac", LargeBinary, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("last_seen_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("ended_at", DateTime(timezone=True)),
+    _org_reference(),
+    _reference("user_id", "users", ondelete="CASCADE"),
+    CheckConstraint(
+        "octet_length(secret_hmac) = 32 AND octet_length(csrf_hmac) = 32", "hmac_length"
+    ),
+)
+"""Signed-in people. Only HMACs of the cookie's secret and of the CSRF token are kept."""
 
 credentials = Table(
     "credentials",

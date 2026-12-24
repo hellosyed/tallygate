@@ -11,7 +11,7 @@ import dataclasses
 import inspect
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address, ip_network
 from typing import TYPE_CHECKING, Final
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
     from sqlalchemy.sql.visitors import ExternallyTraversible
 
-    from .conftest import Databases
+    from tallygate.testing.postgres import Databases
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -56,13 +56,20 @@ CALLED: Final[set[str]] = set()
 
 REPOSITORY_CLASSES = (
     repositories.Repository,
+    repositories.Users,
+    repositories.Sessions,
     repositories.Organizations,
     repositories.Memberships,
     repositories.RouteTargets,
     repositories.PolicyBindings,
     repositories.AuditLog,
 )
-LOOKUP_FUNCTIONS = (lookups.user_by_email, lookups.api_key_by_prefix, lookups.admin_token_by_prefix)
+LOOKUP_FUNCTIONS = (
+    lookups.user_by_email,
+    lookups.api_key_by_prefix,
+    lookups.admin_token_by_prefix,
+    lookups.session_by_id,
+)
 
 
 def public_methods() -> set[str]:
@@ -493,8 +500,72 @@ async def test_lookups_before_the_organisation_is_known(
         assert await lookups.user_by_email(connection, "nobody@ours.example") is None
         assert await lookups.api_key_by_prefix(connection, "00000000") is None
         assert await lookups.admin_token_by_prefix(connection, "00000000") is None
+    async with store.begin() as connection:
+        session = await OrgScope(connection, theirs.id).sessions.add(a_session(theirs.user.id))
+    async with store.connect() as connection:
+        assert await lookups.session_by_id(connection, session.id) == (theirs.id, session)
+        assert await lookups.session_by_id(connection, new_id()) is None
     used = {sent.lookup for sent in SENT if sent.lookup is not None}
     assert used == guard.LOOKUPS
+
+
+def a_session(user_id: uuid.UUID, *, hours: int = 8) -> records.Session:
+    return records.Session(
+        id=new_id(),
+        user_id=user_id,
+        secret_hmac=secrets.token_bytes(32),
+        csrf_hmac=secrets.token_bytes(32),
+        expires_at=datetime.now(UTC) + timedelta(hours=hours),
+    )
+
+
+async def test_wrong_passwords_lock_an_account(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+    ours, theirs = orgs
+    lock_for = timedelta(minutes=15)
+    async with store.begin() as connection:
+        users = OrgScope(connection, ours.id).users
+        for count in (1, 2):
+            user = await users.count_wrong_password(ours.user.id, lock_after=3, lock_for=lock_for)
+            assert (user.failed_logins, user.locked_until) == (count, None)
+        user = await users.count_wrong_password(ours.user.id, lock_after=3, lock_for=lock_for)
+        assert user.failed_logins == 3
+        assert user.locked_until is not None
+        assert user.locked_until > datetime.now(UTC) + timedelta(minutes=14)
+        with pytest.raises(NotFoundError):
+            await users.count_wrong_password(theirs.user.id, lock_after=3, lock_for=lock_for)
+
+        newer = secrets.token_hex(8)
+        await users.signed_in(ours.user.id, password_hash=newer)
+        after = await users.get(ours.user.id)
+        assert after is not None
+        assert (after.failed_logins, after.locked_until, after.password_hash) == (0, None, newer)
+        await users.signed_in(ours.user.id)
+        with pytest.raises(NotFoundError):
+            await users.signed_in(theirs.user.id)
+
+
+async def test_sessions_end(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+    ours, theirs = orgs
+    idle = timedelta(hours=1)
+    async with store.begin() as connection:
+        sessions = OrgScope(connection, ours.id).sessions
+        first = await sessions.add(a_session(ours.user.id))
+        second = await sessions.add(a_session(ours.user.id))
+        expired = await sessions.add(a_session(ours.user.id, hours=-1))
+        theirs_ = await OrgScope(connection, theirs.id).sessions.add(a_session(theirs.user.id))
+
+        seen = await sessions.seen(first.id, idle=idle)
+        assert seen is not None
+        assert seen.last_seen_at is not None
+        assert await sessions.seen(expired.id, idle=idle) is None
+        assert await sessions.seen(theirs_.id, idle=idle) is None
+        assert await sessions.seen(first.id, idle=timedelta(0)) is None
+
+        await sessions.end(first.id)
+        assert await sessions.seen(first.id, idle=idle) is None
+        await sessions.end_all(ours.user.id)
+        assert await sessions.seen(second.id, idle=idle) is None
+        assert await OrgScope(connection, theirs.id).sessions.seen(theirs_.id, idle=idle)
 
 
 async def test_a_repository_without_its_filter_is_stopped(
@@ -540,6 +611,7 @@ def test_records_match_their_tables() -> None:
         records.RateLimit: schema.rate_limits,
         records.Budget: schema.budgets,
         records.AuditEvent: schema.audit_events,
+        records.Session: schema.sessions,
     }
     for record, table in tables.items():
         columns = {column.name for column in table.c} - {schema.ORG_COLUMN}

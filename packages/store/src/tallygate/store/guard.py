@@ -17,6 +17,9 @@ from sqlalchemy.sql.elements import (
     BooleanClauseList,
     ColumnClause,
     ColumnElement,
+    ReleaseSavepointClause,
+    RollbackToSavepointClause,
+    SavepointClause,
 )
 from sqlalchemy.sql.selectable import Alias, Join
 
@@ -35,7 +38,9 @@ ORG_OPTION: Final = "tallygate_org"
 LOOKUP_OPTION: Final = "tallygate_lookup"
 """The execution option that names one of `LOOKUPS`."""
 
-LOOKUPS: Final = frozenset({"user by email", "api key by prefix", "admin token by prefix"})
+LOOKUPS: Final = frozenset(
+    {"user by email", "api key by prefix", "admin token by prefix", "session by id"}
+)
 """Reads that happen before anyone knows the organisation. Each is used by one function in
 `tallygate.store.lookups`, and a test keeps it that way."""
 
@@ -66,6 +71,9 @@ def _before_execute(
     check(statement, rows, org=options.get(ORG_OPTION), lookup=options.get(LOOKUP_OPTION))
 
 
+_SAVEPOINTS: Final = (SavepointClause, ReleaseSavepointClause, RollbackToSavepointClause)
+
+
 def check(
     statement: object,
     rows: Sequence[Mapping[str, object]],
@@ -76,7 +84,10 @@ def check(
     """Raise `UnscopedStatementError` unless `statement` stays inside `org`.
 
     `rows` are the parameters it is executed with, one mapping for each row of an insert.
+    Savepoints pass: SQLAlchemy sends them as statements, and they touch no table.
     """
+    if isinstance(statement, _SAVEPOINTS):
+        return
     if lookup is not None:
         if lookup not in LOOKUPS:
             raise UnscopedStatementError(f"{lookup!r} is not a known lookup")
@@ -85,6 +96,10 @@ def check(
         return
     if not isinstance(org, UUID):
         raise UnscopedStatementError("the connection serves no organisation")
+    _check_scoped(statement, rows, org)
+
+
+def _check_scoped(statement: object, rows: Sequence[Mapping[str, object]], org: UUID) -> None:
     if isinstance(statement, Insert):
         _check_insert(statement, rows, org)
     elif isinstance(statement, (Update, Delete)):

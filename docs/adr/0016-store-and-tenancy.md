@@ -36,7 +36,7 @@ The control plane is also the only writer, and its tables are shaped once, in th
   - An `UPDATE` cannot change `org_id`.
   - Plain SQL text is refused.
 - The hook runs in production, not only in tests. Checking a statement costs microseconds, and the control plane is not on the request path.
-- A few lookups run before anyone knows the organisation: signing in by email, and finding a gateway key or admin token by its public prefix. These are named exceptions in one list. A test fails if the list changes or if a name is used by more than one function.
+- A few lookups run before anyone knows the organisation: signing in by email, finding a gateway key or admin token by its public prefix, and finding a session by its id ([ADR 0018](0018-admin-authentication.md)). These are named exceptions in one list. A test fails if the list changes or if a name is used by more than one function.
 - The test suite records every statement the repositories send. For each one it removes the organisation filter and checks that the guard then refuses the statement. Another test fails if a public repository method is never called, so that "every statement" means every statement the code can send.
 
 ### The audit log
