@@ -29,8 +29,8 @@ from tallygate.store import records
 
 router = APIRouter(prefix="/keys", tags=["keys"])
 
-type Scope = Literal["chat", "embeddings", "models:read"]
-ALL_SCOPES: tuple[Scope, ...] = ("chat", "embeddings", "models:read")
+type KeyScope = Literal["chat", "embeddings", "models:read"]
+ALL_KEY_SCOPES: tuple[KeyScope, ...] = ("chat", "embeddings", "models:read")
 MAX_GRACE_HOURS = 24 * 30
 
 Networks = Annotated[list[str], Field(max_length=100)]
@@ -51,7 +51,7 @@ class Key(ApiModel):
     prefix: str
     """The part of the key after `tg-live-` and before `_`, which identifies it in logs."""
     project_id: UUID
-    scopes: list[Scope]
+    scopes: list[KeyScope]
     allowed_routes: list[str]
     """The routes the key may use. Empty for every route."""
     ip_allowlist: list[str]
@@ -79,7 +79,9 @@ class IssuedKey(ApiModel):
 
 
 class KeySettings(ApiModel):
-    scopes: Annotated[list[Scope], Field(min_length=1, default_factory=lambda: list(ALL_SCOPES))]
+    scopes: Annotated[
+        list[KeyScope], Field(min_length=1, default_factory=lambda: list(ALL_KEY_SCOPES))
+    ]
     allowed_routes: Annotated[list[Name], Field(max_length=200, default_factory=list[Name])]
     """Names of routes. Empty for every route."""
     ip_allowlist: Annotated[list[str], Field(max_length=100, default_factory=list[str])]
@@ -101,7 +103,7 @@ class KeyChange(ApiModel):
     """Only the fields given change."""
 
     name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
-    scopes: Annotated[list[Scope], Field(min_length=1)] | None = None
+    scopes: Annotated[list[KeyScope], Field(min_length=1)] | None = None
     allowed_routes: Annotated[list[Name], Field(max_length=200)] | None = None
     ip_allowlist: Networks | None = None
     expires_at: AwareDatetime | None = None

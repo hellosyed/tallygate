@@ -19,5 +19,6 @@ Each record covers one decision: the situation, what was chosen, and what it cos
 | [0017](0017-credential-encryption.md) | Provider credentials are encrypted with a key per credential |
 | [0018](0018-admin-authentication.md) | How people and automation sign in to the admin API |
 | [0019](0019-roles-and-audit.md) | Roles in the admin API, and what is recorded |
+| [0020](0020-admin-api-client.md) | A Python client generated from the admin API |
 
 The missing numbers are reserved for decisions that are still to be made.
