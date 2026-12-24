@@ -28,6 +28,24 @@ curl http://127.0.0.1:8080/v1/chat/completions -d '{
 }'
 ```
 
+## Config from the control plane
+
+In production the gateway gets its config from the [control plane](admin-api.md) as signed snapshots ([ADR 0021](../adr/0021-config-snapshots.md)), instead of from a file:
+
+```bash
+TALLYGATE_DATAPLANE_CONTROL_PLANE_URL=http://controlplane:8082 \
+TALLYGATE_DATAPLANE_SNAPSHOT_FILE=/var/lib/tallygate/snapshot \
+TALLYGATE_INTERNAL_SECRET=... TALLYGATE_KEK=... \
+uv run tallygate dataplane
+```
+
+- It needs the control plane's internal secret, to check snapshots and to fetch them, and its key-encryption keys, to decrypt provider credentials.
+- It asks for a new snapshot every 10 seconds. One that is badly signed, or older than the one in use, is refused, and the one in use stays.
+- It keeps the last good snapshot in `TALLYGATE_DATAPLANE_SNAPSHOT_FILE`, and starts from it while the control plane is down. `/readyz` answers `200` once it has a snapshot from either place.
+- A route that cannot be set up, for example because its provider type is not installed, answers `503 route_unavailable`. The log says why. The other routes work.
+- Rate limits, budgets, policies and caches come with the snapshot, but are not applied yet. The log says so when they are loaded.
+- Versions only go up. If the store is restored from a backup, its versions can be lower than the ones gateways have kept: delete their snapshot files before they restart.
+
 ## What it serves
 
 | Path | Notes |

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated, Self
 
-from pydantic import PositiveInt
+from pydantic import AnyHttpUrl, Field, PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from tallygate.config.types import SecretSource
 
 
 class DataplaneSettings(BaseSettings):
@@ -15,9 +18,23 @@ class DataplaneSettings(BaseSettings):
         env_prefix="TALLYGATE_DATAPLANE_", frozen=True, use_attribute_docstrings=True
     )
 
-    config_file: Path
-    """A YAML file with the providers, deployments and routes to serve. It is read once, at the
-    start."""
+    control_plane_url: AnyHttpUrl | None = None
+    """The control plane's internal API, such as `http://controlplane:8082`, to get config
+    snapshots from."""
+    snapshot_file: Path | None = None
+    """Where to keep the last good snapshot, so that the gateway can start while the control
+    plane is down. Without it, it cannot."""
+    poll_seconds: Annotated[float, Field(ge=1, le=300)] = 10
+    """How often to ask the control plane for a new snapshot."""
+    internal_secret_file: Path | None = None
+    """A file with the internal secrets that the control plane has, newest first. Without it,
+    they are read from `TALLYGATE_INTERNAL_SECRET`."""
+    kek_file: Path | None = None
+    """A file with the key-encryption keys, newest first, to decrypt provider credentials.
+    Without it, they are read from `TALLYGATE_KEK`."""
+    config_file: Path | None = None
+    """Temporary: a YAML file with the providers, deployments and routes to serve, read once at
+    the start, instead of a control plane. Requests are not authenticated in this mode."""
     host: str = "127.0.0.1"
     """The address to listen on. There is no authentication yet, so only this machine can connect
     unless you change it."""
@@ -30,3 +47,21 @@ class DataplaneSettings(BaseSettings):
     """The largest request body to accept. Larger ones get a 413 error."""
     max_connections: PositiveInt = 1000
     """The most connections to open to one provider. Each request in progress uses one."""
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        if (self.control_plane_url is None) == (self.config_file is None):
+            raise ValueError("set either control_plane_url or config_file")
+        return self
+
+    @property
+    def internal_secret(self) -> SecretSource:
+        if self.internal_secret_file is not None:
+            return SecretSource(file=str(self.internal_secret_file.absolute()))
+        return SecretSource(env="TALLYGATE_INTERNAL_SECRET")
+
+    @property
+    def kek(self) -> SecretSource:
+        if self.kek_file is not None:
+            return SecretSource(file=str(self.kek_file.absolute()))
+        return SecretSource(env="TALLYGATE_KEK")

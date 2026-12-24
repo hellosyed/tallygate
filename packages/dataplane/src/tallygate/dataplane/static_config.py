@@ -17,17 +17,17 @@ import yaml
 from pydantic import ValidationError
 
 from tallygate.config.documents import (
-    Capability,
     Credential,
     Deployment,
     Provider,
     Route,
     parse_document,
 )
+from tallygate.dataplane.runtime import Runtime, Target
 from tallygate.providers.adapter import Deployment as UpstreamDeployment
 from tallygate.providers.adapter import Endpoint
 from tallygate.providers.http import Timeouts
-from tallygate.providers.param_support import Handling, ParamSupport
+from tallygate.providers.param_support import Handling
 from tallygate.providers.registry import UnknownProviderError, adapter_type
 
 if TYPE_CHECKING:
@@ -46,21 +46,14 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class Target:
-    """Where requests for one model alias go."""
-
-    adapter: type[ProviderAdapter]
-    endpoint: Endpoint
-    deployment: UpstreamDeployment
-    capabilities: frozenset[Capability]
-    param_support: ParamSupport
-
-
-@dataclass(frozen=True, slots=True)
 class StaticConfig:
     targets: Mapping[str, Target]
     """By model alias."""
     loaded_at: datetime
+
+    def runtime(self) -> Runtime:
+        """The same targets, without keys: requests are not authenticated in this mode."""
+        return Runtime(targets=self.targets, unavailable={}, keys={}, loaded_at=self.loaded_at)
 
 
 def load_config(path: Path, clock: Clock) -> StaticConfig:

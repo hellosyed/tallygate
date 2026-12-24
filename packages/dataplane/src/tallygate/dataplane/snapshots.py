@@ -1,0 +1,158 @@
+"""Getting snapshots from the control plane, and keeping the last good one on disk (ADR 0021)."""
+
+from __future__ import annotations
+
+import logging
+import os
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import anyio
+import anyio.to_thread
+import httpx2
+
+from tallygate.config.snapshot import SnapshotError, from_file, read_signed, to_file
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from tallygate.config.signing import InternalSecrets
+    from tallygate.config.snapshot import Snapshot
+    from tallygate.dataplane.runtime import Current, Runtime
+
+logger = logging.getLogger(__name__)
+
+SNAPSHOT_PATH = "/internal/v1/snapshot"
+SIGNATURE_HEADER = "x-tallygate-signature"
+
+
+class RefusedError(Exception):
+    """A snapshot that is not used. The current one stays."""
+
+
+@dataclass
+class SnapshotSource:
+    """Polls the control plane, and swaps in each new snapshot that checks out."""
+
+    url: str
+    """Where the control plane's internal API is, such as `http://controlplane:8082`."""
+    secrets: InternalSecrets = field(repr=False)
+    current: Current
+    build: Callable[[Snapshot], Runtime]
+    path: Path | None
+    """Where the last good snapshot is kept. `None` keeps none."""
+    poll_seconds: float = 10.0
+    timeout_seconds: float = 5.0
+    transport: httpx2.AsyncBaseTransport | None = None
+    _snapshot: Snapshot | None = None
+    _wake: anyio.Event | None = None
+
+    @property
+    def snapshot(self) -> Snapshot | None:
+        return self._snapshot
+
+    async def load_from_disk(self) -> bool:
+        """Start from the kept snapshot, if there is one that checks out."""
+        if self.path is None:
+            return False
+        try:
+            content = await anyio.Path(self.path).read_bytes()
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            logger.warning("cannot read the kept snapshot: %s", error.strerror)
+            return False
+        try:
+            snapshot = from_file(content, self.secrets)
+            await self._accept(snapshot, keep=None)
+        except (SnapshotError, RefusedError) as error:
+            logger.warning("the kept snapshot is not used: %s", error)
+            return False
+        logger.info("serving snapshot version %d from disk", snapshot.version)
+        return True
+
+    def poll_now(self) -> None:
+        """Poll at once, for example when the control plane announces a new version."""
+        if self._wake is not None:
+            self._wake.set()
+
+    async def poll(self) -> bool:
+        """Ask the control plane once. Whether a new snapshot is in use now."""
+        headers = {"authorization": f"Bearer {self.secrets.token()}"}
+        if self._snapshot is not None:
+            headers["if-none-match"] = f'"{self._snapshot.sha256}"'
+        try:
+            async with httpx2.AsyncClient(
+                transport=self.transport, timeout=self.timeout_seconds, trust_env=False
+            ) as client:
+                answer = await client.get(self.url.rstrip("/") + SNAPSHOT_PATH, headers=headers)
+        except httpx2.HTTPError as error:
+            logger.warning("cannot reach the control plane: %s", type(error).__name__)
+            return False
+        if answer.status_code == httpx2.codes.NOT_MODIFIED:
+            return False
+        if answer.status_code != httpx2.codes.OK:
+            logger.warning("the control plane answered %d for the snapshot", answer.status_code)
+            return False
+        data = answer.content
+        try:
+            snapshot = read_signed(data, answer.headers.get(SIGNATURE_HEADER, ""), self.secrets)
+            await self._accept(snapshot, keep=to_file(data, answer.headers[SIGNATURE_HEADER]))
+        except (SnapshotError, RefusedError) as error:
+            logger.warning("a snapshot from the control plane is refused: %s", error)
+            return False
+        logger.info("serving snapshot version %d", snapshot.version)
+        return True
+
+    async def run(self) -> None:
+        """Poll until cancelled: every `poll_seconds`, and whenever `poll_now` is called."""
+        while True:
+            self._wake = anyio.Event()
+            try:
+                await self.poll()
+            except Exception:
+                # A bug in building a runtime must not stop the polls that bring the fix.
+                logger.exception("polling for a snapshot failed")
+            with anyio.move_on_after(self.poll_seconds):
+                await self._wake.wait()
+
+    async def _accept(self, snapshot: Snapshot, keep: bytes | None) -> None:
+        current = self._snapshot
+        if current is not None:
+            if snapshot.version < current.version:
+                raise RefusedError(
+                    f"version {snapshot.version} is older than {current.version}, in use"
+                )
+            if snapshot.version == current.version:
+                if snapshot.sha256 != current.sha256:
+                    raise RefusedError(f"version {snapshot.version} came with another config")
+                return
+        runtime = self.build(snapshot)
+        if keep is not None and self.path is not None:
+            await anyio.to_thread.run_sync(write_safely, self.path, keep)
+        await self.current.swap(runtime)
+        self._snapshot = snapshot
+
+
+def write_safely(path: Path, content: bytes) -> None:
+    """Replace the file in one step, readable by this user only, so that a crash leaves either
+    the old snapshot or the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        Path(name).chmod(0o600)
+        Path(name).replace(path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)

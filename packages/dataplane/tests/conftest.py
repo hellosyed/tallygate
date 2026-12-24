@@ -11,6 +11,7 @@ import pytest
 
 from tallygate.core.clock import SystemClock
 from tallygate.dataplane.app import Dataplane
+from tallygate.dataplane.runtime import Current
 from tallygate.dataplane.static_config import read_config
 from tallygate.providers.httpcore_client import HttpcoreClient
 from tallygate.testing.fake_provider.app import FakeProvider
@@ -139,9 +140,8 @@ def config(upstream: tuple[Slot, str]) -> StaticConfig:
 
 
 def _dataplane(config: StaticConfig, max_request_bytes: int) -> ASGIApp:
-    return Dataplane(
-        config, lambda: HttpcoreClient(allow_private=True), max_request_bytes=max_request_bytes
-    ).app()
+    current = Current(lambda: HttpcoreClient(allow_private=True), SystemClock(), config.runtime())
+    return Dataplane(current, max_request_bytes=max_request_bytes).app()
 
 
 @pytest.fixture(scope="session")

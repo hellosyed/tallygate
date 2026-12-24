@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import gc
 import re
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING
 
 from starlette.applications import Starlette
@@ -18,7 +18,6 @@ from tallygate.core.errors import (
     GatewayError,
     InvalidRequestError,
     MethodNotAllowedError,
-    ModelNotFoundError,
     RequestTooLargeError,
     UnknownUrlError,
     error_reply,
@@ -36,14 +35,14 @@ from tallygate.providers.param_support import apply_support
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
+    from contextlib import AbstractAsyncContextManager
 
     from starlette.requests import Request
-    from starlette.types import ASGIApp
+    from starlette.types import ASGIApp, Receive, Scope, Send
 
     from tallygate.config.documents import Capability
     from tallygate.core.clock import Clock
-    from tallygate.dataplane.static_config import StaticConfig, Target
-    from tallygate.providers.http import UpstreamClient
+    from tallygate.dataplane.runtime import Current, Target
 
 DROPPED_PARAMS = "x-tallygate-dropped-params"
 """A response header with the parameters that the model does not take (ADR 0009)."""
@@ -51,29 +50,21 @@ _MAX_NAMES = 50
 
 
 class Dataplane:
-    """Serves the OpenAI API for the routes in a configuration."""
+    """Serves the OpenAI API for the routes in the current runtime."""
 
     def __init__(
         self,
-        config: StaticConfig,
-        new_client: Callable[[], UpstreamClient],
+        current: Current,
         *,
         max_request_bytes: int,
         clock: Clock | None = None,
+        lifespan: Callable[[], AbstractAsyncContextManager[None]] | None = None,
     ) -> None:
         clock = clock or SystemClock()
-        self._config = config
+        self._current = current
         self._max_request_bytes = max_request_bytes
         self._ids = IdGenerator(clock)
-        # One for each provider, so that one that hangs does not use up all connections.
-        providers = {target.endpoint.name for target in config.targets.values()}
-        self._clients = {name: new_client() for name in providers}
-        self._adapters = {
-            target.endpoint.name: target.adapter(
-                target.endpoint, self._clients[target.endpoint.name], clock
-            )
-            for target in config.targets.values()
-        }
+        self._background = lifespan
 
     def app(self) -> ASGIApp:
         app = Starlette(
@@ -82,8 +73,7 @@ class Dataplane:
                 Route("/v1/embeddings", self._embeddings, methods=["POST"]),
                 Route("/v1/models", self._models, methods=["GET"]),
                 Route("/healthz", _healthy, methods=["GET"]),
-                # The same for now: the process does not start without a configuration.
-                Route("/readyz", _healthy, methods=["GET"]),
+                Route("/readyz", self._ready, methods=["GET"]),
             ],
             # `Exception` is for bugs. The server logs those as well.
             exception_handlers={
@@ -104,21 +94,38 @@ class Dataplane:
         # it leaves those out.
         gc.collect()
         gc.freeze()
-        yield
-        for client in self._clients.values():
-            await client.aclose()
+        async with AsyncExitStack() as stack:
+            if self._background is not None:
+                await stack.enter_async_context(self._background())
+            try:
+                yield
+            finally:
+                await self._current.aclose()
+
+    async def _ready(self, _: Request) -> Response:
+        # Ready with a config, from the control plane or from disk, whether or not the control
+        # plane is up now.
+        if self._current.runtime is None:
+            return _json(b'{"status":"waiting for a configuration"}', 503)
+        return _json(b'{"status":"ok"}')
 
     async def _chat(self, request: Request) -> ASGIApp:
         body = await self._body(request)
         asked = await offload(lambda: parse_request(ChatCompletionRequest, body), size=len(body))
-        target = self._target(asked.model, "chat")
-        asked, dropped = apply_support(asked, target.param_support)
-        headers = {DROPPED_PARAMS: _names(dropped)} if dropped else {}
-        adapter = self._adapters[target.endpoint.name]
-        if asked.stream:
-            return ChatStream(adapter.stream(asked, target.deployment, size=len(body)), headers)
-        async with until_disconnect(request.receive):
-            answer = await adapter.chat(asked, target.deployment, size=len(body))
+        async with AsyncExitStack() as stack:
+            runtime = await stack.enter_async_context(self._current.lease())
+            target = _with(runtime.target(asked.model), "chat", asked.model)
+            asked, dropped = apply_support(asked, target.param_support)
+            headers = {DROPPED_PARAMS: _names(dropped)} if dropped else {}
+            adapter = self._current.adapter(runtime, target)
+            if asked.stream:
+                # The stream keeps the runtime until it ends.
+                stream = ChatStream(
+                    adapter.stream(asked, target.deployment, size=len(body)), headers
+                )
+                return _Holding(stream, stack.pop_all())
+            async with until_disconnect(request.receive):
+                answer = await adapter.chat(asked, target.deployment, size=len(body))
         response = _json(answer.body)
         response.headers.update(headers)
         return response
@@ -126,27 +133,21 @@ class Dataplane:
     async def _embeddings(self, request: Request) -> Response:
         body = await self._body(request)
         asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
-        target = self._target(asked.model, "embeddings")
-        adapter = self._adapters[target.endpoint.name]
-        async with until_disconnect(request.receive):
-            answer = await adapter.embed(asked, target.deployment, size=len(body))
+        async with self._current.lease() as runtime:
+            target = _with(runtime.target(asked.model), "embeddings", asked.model)
+            adapter = self._current.adapter(runtime, target)
+            async with until_disconnect(request.receive):
+                answer = await adapter.embed(asked, target.deployment, size=len(body))
         return _json(answer.body)
 
     async def _models(self, _: Request) -> Response:
-        created = int(self._config.loaded_at.timestamp())
-        models = [
-            Model(id=alias, object="model", created=created, owned_by="tallygate")
-            for alias in sorted(self._config.targets)
-        ]
+        async with self._current.lease() as runtime:
+            created = int(runtime.loaded_at.timestamp())
+            models = [
+                Model(id=alias, object="model", created=created, owned_by="tallygate")
+                for alias in sorted(runtime.targets)
+            ]
         return _json(to_json(ModelList(object="list", data=models)))
-
-    def _target(self, alias: str, capability: Capability) -> Target:
-        target = self._config.targets.get(alias)
-        if target is None:
-            raise ModelNotFoundError(f"The model '{alias[:100]}' does not exist.")
-        if capability not in target.capabilities:
-            raise InvalidRequestError(f"The model '{alias}' does not support this.", param="model")
-        return target
 
     async def _body(self, request: Request) -> bytes:
         limit = self._max_request_bytes
@@ -162,6 +163,24 @@ class Dataplane:
                 raise too_large
             chunks.append(chunk)
         return b"".join(chunks)
+
+
+def _with(target: Target, capability: Capability, alias: str) -> Target:
+    if capability not in target.capabilities:
+        raise InvalidRequestError(f"The model '{alias}' does not support this.", param="model")
+    return target
+
+
+class _Holding:
+    """An ASGI app that keeps what `held` holds until the app is done."""
+
+    def __init__(self, app: ASGIApp, held: AsyncExitStack) -> None:
+        self._app = app
+        self._held = held
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async with self._held:
+            await self._app(scope, receive, send)
 
 
 def _names(dropped: list[str]) -> str:

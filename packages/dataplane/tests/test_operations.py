@@ -9,7 +9,9 @@ from uuid import UUID
 import httpx2
 import pytest
 
+from tallygate.core.clock import SystemClock
 from tallygate.dataplane.app import Dataplane
+from tallygate.dataplane.runtime import Current
 from tallygate.providers.http import RawResponse, UpstreamClient, UpstreamRequest
 from tallygate.testing.server import running
 
@@ -66,7 +68,8 @@ class BrokenClient(UpstreamClient):
 
 
 def test_a_bug_is_an_anonymous_500_with_an_id(config: StaticConfig) -> None:
-    dataplane = Dataplane(config, BrokenClient, max_request_bytes=1000)
+    current = Current(BrokenClient, SystemClock(), config.runtime())
+    dataplane = Dataplane(current, max_request_bytes=1000)
     with running(dataplane.app()) as url:
         body = {"model": "chat", "messages": MESSAGES}
         response = httpx2.post(url + CHAT, json=body, trust_env=False)

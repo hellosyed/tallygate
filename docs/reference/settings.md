@@ -10,7 +10,12 @@ The process that serves `/v1/*`, started with `tallygate dataplane`.
 
 | Variable | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `TALLYGATE_DATAPLANE_CONFIG_FILE` | string | required | A YAML file with the providers, deployments and routes to serve. It is read once, at the start. |
+| `TALLYGATE_DATAPLANE_CONTROL_PLANE_URL` | string or nothing | `null` | The control plane's internal API, such as `http://controlplane:8082`, to get config snapshots from. |
+| `TALLYGATE_DATAPLANE_SNAPSHOT_FILE` | string or nothing | `null` | Where to keep the last good snapshot, so that the gateway can start while the control plane is down. Without it, it cannot. |
+| `TALLYGATE_DATAPLANE_POLL_SECONDS` | number, 1 to 300 | `10` | How often to ask the control plane for a new snapshot. |
+| `TALLYGATE_DATAPLANE_INTERNAL_SECRET_FILE` | string or nothing | `null` | A file with the internal secrets that the control plane has, newest first. Without it, they are read from `TALLYGATE_INTERNAL_SECRET`. |
+| `TALLYGATE_DATAPLANE_KEK_FILE` | string or nothing | `null` | A file with the key-encryption keys, newest first, to decrypt provider credentials. Without it, they are read from `TALLYGATE_KEK`. |
+| `TALLYGATE_DATAPLANE_CONFIG_FILE` | string or nothing | `null` | Temporary: a YAML file with the providers, deployments and routes to serve, read once at the start, instead of a control plane. Requests are not authenticated in this mode. |
 | `TALLYGATE_DATAPLANE_HOST` | string | `127.0.0.1` | The address to listen on. There is no authentication yet, so only this machine can connect unless you change it. |
 | `TALLYGATE_DATAPLANE_PORT` | integer, 1 or more | `8080` | The port to listen on. |
 | `TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS` | boolean | `false` | Allow providers at private addresses, such as a model server in the same network. Link-local and cloud metadata addresses are refused either way. |
