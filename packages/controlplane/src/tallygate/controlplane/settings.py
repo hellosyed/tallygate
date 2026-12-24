@@ -25,6 +25,9 @@ class ControlplaneSettings(BaseSettings):
 
     database_url: SecretStr
     """Where Postgres is, as `postgresql+asyncpg://user:password@host:port/database`."""
+    redis_url: SecretStr | None = None
+    """Where Redis is, as `redis://host:6379/0`, to tell gateways at once when the config
+    changes. Without it, they find out when they next poll."""
     host: str = "127.0.0.1"
     """The address to listen on."""
     port: PositiveInt = 8081

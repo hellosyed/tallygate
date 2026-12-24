@@ -3,12 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import socket
-import subprocess
-import sys
-from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -16,6 +11,7 @@ import httpx2
 import openai
 import pytest
 
+from tallygate.testing.processes import free_port, tallygate
 from tallygate.testing.server import eventually
 
 if TYPE_CHECKING:
@@ -27,7 +23,6 @@ pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).parents[2]
 EXAMPLE = ROOT / "examples" / "config" / "local.yaml"
-TALLYGATE = Path(sys.executable).with_name("tallygate")
 
 HELLO: list[ChatCompletionMessageParam] = [{"role": "user", "content": "Say hello."}]
 
@@ -69,40 +64,6 @@ kind: Provider
 metadata: {{name: anthropic}}
 spec: {{type: anthropic, baseUrl: "{url}/v1"}}
 """
-
-
-def free_port() -> int:
-    with socket.create_server(("127.0.0.1", 0)) as listener:
-        port: int = listener.getsockname()[1]
-        return port
-
-
-@contextmanager
-def tallygate(*arguments: str, ready: str, **settings: str) -> Iterator[None]:
-    """Run a `tallygate` command until the end of the block."""
-    process = subprocess.Popen(  # noqa: S603  # Our own command.
-        [TALLYGATE, *arguments],
-        env={**os.environ, **settings},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-
-    def is_ready() -> bool:
-        assert process.poll() is None, process.communicate()[0]
-        try:
-            return httpx2.get(ready, trust_env=False).is_success
-        except httpx2.TransportError:
-            return False
-
-    try:
-        eventually(is_ready)
-        yield
-    finally:
-        process.terminate()
-        output, _ = process.communicate(timeout=10)
-        # Shown by pytest when a test fails.
-        sys.stdout.write(output)
 
 
 @pytest.fixture(scope="module")

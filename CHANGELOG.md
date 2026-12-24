@@ -51,4 +51,5 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Config snapshots: the control plane compiles the store into one signed snapshot, with a version that only goes up, and serves it to gateways on an internal port with `ETag` and `If-None-Match`.
 - The gateway can serve from those snapshots: it polls for them, refuses any that are badly signed or older, swaps them without disturbing requests in flight, and keeps the last good one on disk to start from while the control plane is down.
 - With snapshots, the gateway checks gateway keys: their scopes, allowed routes, expiry and address allowlist. `/v1/models` lists only the routes a key may use.
+- With Redis, the control plane tells gateways as soon as something they serve changes, so a revoked key stops working within about two seconds instead of at the next poll.
 - `tallygate-sdk`, a typed asynchronous client for the admin API, generated from its OpenAPI description. CI fails when it is stale.

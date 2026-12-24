@@ -18,11 +18,13 @@ import anyio.to_thread
 import uvicorn
 from argon2 import PasswordHasher
 from pydantic import ValidationError
+from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 
 from tallygate.config import crypto, tokens
 from tallygate.config.signing import InternalSecrets, SigningError
 from tallygate.config.types import UnreadableSecretError
+from tallygate.controlplane.announce import TIMEOUT_SECONDS, RedisAnnouncer, nobody
 from tallygate.controlplane.app import create_app
 from tallygate.controlplane.context import Services
 from tallygate.controlplane.internal import InternalServices, create_internal_app
@@ -35,7 +37,7 @@ from tallygate.store.database import connect, connect_for_migrations
 from tallygate.store.repositories import OrgScope
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Awaitable, Callable, Iterator
 
     from fastapi import FastAPI
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -67,14 +69,24 @@ def _engine(settings: ControlplaneSettings) -> AsyncEngine:
     return connect(settings.database_url.get_secret_value())
 
 
-def build_app(settings: ControlplaneSettings, engine: AsyncEngine) -> FastAPI:
+def build_app(
+    settings: ControlplaneSettings,
+    engine: AsyncEngine,
+    announce: Callable[[], Awaitable[None]] = nobody,
+) -> FastAPI:
     """The admin API, with its secrets read from where the settings say."""
     try:
         pepper = tokens.Pepper.load(settings.pepper)
         keyring = crypto.Keyring.load(settings.kek)
     except (tokens.PepperError, crypto.KeyringError, UnreadableSecretError) as error:
         _fail(str(error))
-    services = Services(transaction=engine.begin, pepper=pepper, keyring=keyring, settings=settings)
+    services = Services(
+        transaction=engine.begin,
+        pepper=pepper,
+        keyring=keyring,
+        settings=settings,
+        announce=announce,
+    )
     return create_app(services)
 
 
@@ -130,11 +142,27 @@ def controlplane() -> None:
     """Serve the admin API and the internal API. Run `tallygate migrate` first."""
     settings = _settings()
     engine = _engine(settings)
-    admin = _server(build_app(settings, engine), settings.host, settings.port)
+    client = None
+    if settings.redis_url is not None:
+        client = Redis.from_url(
+            settings.redis_url.get_secret_value(),
+            socket_connect_timeout=TIMEOUT_SECONDS,
+            socket_timeout=TIMEOUT_SECONDS,
+        )
+    announce = nobody if client is None else RedisAnnouncer(client)
+    admin = _server(build_app(settings, engine, announce), settings.host, settings.port)
     internal = _server(
         build_internal_app(settings, engine), settings.internal_host, settings.internal_port
     )
-    asyncio.run(serve_together(admin, internal))
+
+    async def run() -> None:
+        try:
+            await serve_together(admin, internal)
+        finally:
+            if client is not None:
+                await client.aclose()
+
+    asyncio.run(run())
 
 
 def migrate() -> None:

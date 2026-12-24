@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sys
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING, NoReturn
 
 import anyio
 import uvicorn
 from pydantic import ValidationError
+from redis.asyncio import Redis
 
 from tallygate.config import crypto, tokens
 from tallygate.config.signing import InternalSecrets, SigningError
@@ -18,7 +19,7 @@ from tallygate.dataplane.app import Dataplane
 from tallygate.dataplane.auth import Authenticator
 from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.dataplane.settings import DataplaneSettings
-from tallygate.dataplane.snapshots import SnapshotSource
+from tallygate.dataplane.snapshots import SnapshotSource, listen_for_changes
 from tallygate.dataplane.static_config import ConfigError, load_config
 from tallygate.providers.httpcore_client import HttpcoreClient
 
@@ -80,8 +81,18 @@ def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource 
     @asynccontextmanager
     async def polling() -> AsyncIterator[None]:
         await source.load_from_disk()
-        async with anyio.create_task_group() as group:
+        async with AsyncExitStack() as stack:
+            client = None
+            if settings.redis_url is not None:
+                client = Redis.from_url(
+                    settings.redis_url.get_secret_value(), socket_connect_timeout=2
+                )
+                # Closed last, after the tasks that use it have stopped.
+                stack.push_async_callback(client.aclose)
+            group = await stack.enter_async_context(anyio.create_task_group())
             group.start_soon(source.run)
+            if client is not None:
+                group.start_soon(listen_for_changes, client, source)
             yield
             group.cancel_scope.cancel()
 

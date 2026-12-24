@@ -16,6 +16,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from tallygate.config import tokens
+from tallygate.controlplane.announce import changed_config, nobody
 from tallygate.controlplane.errors import ApiError
 from tallygate.core.addresses import Resolver, resolve
 from tallygate.core.clock import SystemClock
@@ -24,7 +25,7 @@ from tallygate.store import lookups
 from tallygate.store.repositories import OrgScope
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Mapping
+    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
     from contextlib import AbstractAsyncContextManager
 
     from tallygate.config.crypto import Keyring
@@ -49,6 +50,8 @@ class Services:
     ids: IdGenerator = field(default_factory=lambda: IdGenerator(SystemClock()))
     resolver: Resolver = resolve
     """Looks up provider host names when they are saved."""
+    announce: Callable[[], Awaitable[None]] = nobody
+    """Tells gateways that the config changed. Called after the change is committed."""
 
 
 def services(request: Request) -> Services:
@@ -61,9 +64,12 @@ def services(request: Request) -> Services:
 ServicesDep = Annotated[Services, Depends(services)]
 
 
-async def connection(found: ServicesDep) -> AsyncIterator[AsyncConnection]:
+async def connection(request: Request, found: ServicesDep) -> AsyncIterator[AsyncConnection]:
     async with found.transaction() as opened:
         yield opened
+    # Only once it is committed, or a gateway could poll before the change is there to see.
+    if changed_config(request):
+        await found.announce()
 
 
 Connection = Annotated[AsyncConnection, Depends(connection, scope="function")]

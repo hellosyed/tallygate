@@ -17,7 +17,7 @@ tallygate controlplane
 
 - `migrate` brings the database schema up to date. It is safe to run again. After installing a new version, run it before starting that version.
 - `bootstrap` creates the organisation and its first admin, and prints the admin's password once. It does nothing if the organisation exists already.
-- `controlplane` serves the admin API on port 8081, and the internal API that gateways fetch their config from on port 8082 ([ADR 0021](../adr/0021-config-snapshots.md)). Keep port 8082 reachable from gateways only.
+- `controlplane` serves the admin API on port 8081, and the internal API that gateways fetch their config from on port 8082 ([ADR 0021](../adr/0021-config-snapshots.md)). Keep port 8082 reachable from gateways only. With `TALLYGATE_CONTROLPLANE_REDIS_URL`, it also tells gateways through Redis as soon as something they serve changes, so that they do not wait for their next poll.
 
 Sign in with the printed password, then set your own with `POST /admin/v1/auth/password`.
 

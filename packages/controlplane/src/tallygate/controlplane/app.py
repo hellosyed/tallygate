@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Final
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute
 
 from tallygate.controlplane import (
     admin_tokens,
+    announce,
     audit_events,
     auth,
     credentials,
@@ -47,6 +48,19 @@ def create_app(services: Services) -> FastAPI:
     app.state.services = services
     errors.install(app)
     api = APIRouter(prefix=PREFIX, responses=errors.RESPONSES)
+    # What these change is in the snapshot, so gateways are told when it does.
+    in_snapshot = [
+        teams.router,
+        projects.router,
+        keys.router,
+        credentials.router,
+        providers.providers,
+        providers.deployments,
+        routes.routes,
+        routes.policies,
+        limits.rate_limits,
+        limits.budgets,
+    ]
     for router in (
         auth.router,
         org.router,
@@ -63,7 +77,12 @@ def create_app(services: Services) -> FastAPI:
         limits.rate_limits,
         limits.budgets,
     ):
-        api.include_router(router)
+        marked = (
+            [Depends(announce.changes_config)]
+            if any(router is found for found in in_snapshot)
+            else []
+        )
+        api.include_router(router, dependencies=marked)
     api.include_router(audit_events.router)
     app.include_router(api)
     return app

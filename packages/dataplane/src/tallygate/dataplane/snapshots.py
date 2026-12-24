@@ -12,11 +12,14 @@ from typing import TYPE_CHECKING
 import anyio
 import anyio.to_thread
 import httpx2
+from redis.exceptions import RedisError
 
-from tallygate.config.snapshot import SnapshotError, from_file, read_signed, to_file
+from tallygate.config.snapshot import CHANNEL, SnapshotError, from_file, read_signed, to_file
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from redis.asyncio import Redis
 
     from tallygate.config.signing import InternalSecrets
     from tallygate.config.snapshot import Snapshot
@@ -156,3 +159,31 @@ def write_safely(path: Path, content: bytes) -> None:
         os.fsync(directory)
     finally:
         os.close(directory)
+
+
+async def listen_for_changes(
+    client: Redis, source: SnapshotSource, *, max_delay: float = 30.0
+) -> None:
+    """Poll whenever the control plane says the config changed, until cancelled.
+
+    Each (re)subscription polls too: something may have changed while this was not listening.
+    redis-py resubscribes by itself after it reconnects, and the server confirms with a
+    `subscribe` message.
+    """
+    delay = 1.0
+    while True:
+        try:
+            async with client.pubsub() as pubsub:
+                await pubsub.subscribe(CHANNEL)
+                async for message in pubsub.listen():
+                    if message["type"] in {"subscribe", "message"}:
+                        delay = 1.0
+                        source.poll_now()
+        except (RedisError, OSError) as error:
+            logger.warning(
+                "not listening for config changes, polling every %g seconds instead: %s",
+                source.poll_seconds,
+                type(error).__name__,
+            )
+        await anyio.sleep(delay)
+        delay = min(delay * 2, max_delay)

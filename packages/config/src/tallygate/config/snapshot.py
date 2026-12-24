@@ -145,6 +145,11 @@ class Snapshot(SnapshotModel):
         return canonical_json(self.model_dump(mode="json"))
 
 
+CHANNEL: Final = "tallygate:config"
+"""The Redis channel on which the control plane says that the config changed. The message says
+nothing else: gateways poll for the snapshot, which is signed, and the channel is not."""
+
+
 class SnapshotError(ValueError):
     """A snapshot that must not be used: badly signed, or not one this gateway can read."""
 

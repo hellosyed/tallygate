@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyyaml>=6.0.5",
+    "redis>=8.2.1",
     "starlette>=1.11.2",
     "tallygate-cache",
     "tallygate-config",

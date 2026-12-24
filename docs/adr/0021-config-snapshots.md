@@ -49,9 +49,9 @@ The compiler reads everything in one `REPEATABLE READ` transaction, so a snapsho
 ### How changes reach the gateway
 
 - Every gateway polls every 10 seconds.
-- After a change through the admin API is committed, the control plane also publishes the new version on a Redis channel. A gateway that hears it polls at once. The message is only a reason to poll: what the gateway loads always comes from the control plane, signed.
+- After a change to anything in the snapshot is committed, the control plane also publishes a message on the Redis channel `tallygate:config`. A gateway that hears it polls at once. The message says nothing but that something changed: what the gateway loads always comes from the control plane, signed. Signing in, users and admin tokens are not in the snapshot, so they publish nothing.
 - Publishing happens after the commit. Before it, a gateway could fetch the old snapshot and then wait for the next poll. A failure to publish is logged and does not fail the change.
-- A gateway polls again whenever it subscribes, because messages sent while it was not listening are lost.
+- A gateway polls again whenever it subscribes, because messages sent while it was not listening are lost. The Redis client subscribes again by itself after it reconnects, and the server confirms each subscription, so the gateway polls on that confirmation.
 - So a revoked key stops working within about two seconds while Redis is healthy, and within the 10-second poll when it is not.
 
 ### Kept on disk
