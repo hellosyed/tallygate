@@ -52,7 +52,7 @@ Fields that are not listed here are errors, and so are values of the wrong type.
 [ADR 0008](../adr/0008-config-documents.md) explains why.
 
 The examples below come from \
-[one complete example](https://github.com/syedshariq-a/tallygate/blob/main/examples/config/acme.yaml).
+[one complete example](https://github.com/hellosyed/tallygate/blob/main/examples/config/acme.yaml).
 
 ## Checking documents in an editor
 

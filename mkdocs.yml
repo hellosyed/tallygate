@@ -1,6 +1,6 @@
 site_name: TallyGate
 site_description: Self-hosted, OpenAI-compatible LLM gateway with teams, hard budgets and a usage ledger
-repo_url: https://github.com/syedshariq-a/tallygate
+repo_url: https://github.com/hellosyed/tallygate
 edit_uri: edit/main/docs/
 
 # Built-in features only: no extra plugins and no theme overrides (ADR 0005).

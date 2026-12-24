@@ -1,6 +1,6 @@
 # Architecture
 
-This page describes the target design for `v0.1.0`. Most of it is not built yet; the [changelog](https://github.com/syedshariq-a/tallygate/blob/main/CHANGELOG.md) lists what is.
+This page describes the target design for `v0.1.0`. Most of it is not built yet; the [changelog](https://github.com/hellosyed/tallygate/blob/main/CHANGELOG.md) lists what is.
 
 ## What it is for
 
@@ -120,7 +120,7 @@ The gateway holds every provider key and sees every prompt. The design assumes a
 - **Upstream URLs** are checked when saved and again when connecting, so a changed DNS answer cannot reach internal addresses. Cloud metadata addresses are always refused.
 - **The audit log** is insert-only, enforced by the database.
 
-To report a vulnerability, see the [security policy](https://github.com/syedshariq-a/tallygate/blob/main/SECURITY.md).
+To report a vulnerability, see the [security policy](https://github.com/hellosyed/tallygate/blob/main/SECURITY.md).
 
 ## Code layout
 
