@@ -11,6 +11,7 @@ import asyncio
 import re
 import secrets
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -42,6 +43,13 @@ def pinned_postgres() -> str:
 @pytest.fixture(scope="session")
 def postgres_url() -> Iterator[str]:
     """The server's address, without a database."""
+    with postgres_server() as url:
+        yield url
+
+
+@contextmanager
+def postgres_server() -> Iterator[str]:
+    """A Postgres server of its own, for a test that stops it. Its address, without a database."""
     password = secrets.token_hex(16)
     container = (
         DockerContainer(pinned_postgres())
