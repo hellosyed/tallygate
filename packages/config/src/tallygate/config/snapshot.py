@@ -11,7 +11,15 @@ import json
 from typing import TYPE_CHECKING, Annotated, Final, Literal, Protocol
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, IPvAnyNetwork, PositiveInt, model_validator
+from pydantic import (
+    AwareDatetime,
+    ConfigDict,
+    Field,
+    IPvAnyNetwork,
+    PositiveInt,
+    ValidationError,
+    model_validator,
+)
 
 from tallygate.config.documents import (
     BudgetSpec,
@@ -21,12 +29,15 @@ from tallygate.config.documents import (
     RateLimitSpec,
     RouteSpec,
 )
+from tallygate.config.signing import SigningError
 from tallygate.config.tokens import PREFIX_LENGTH
 from tallygate.config.types import ConfigModel, Name
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Self
+
+    from tallygate.config.signing import InternalSecrets
 
 FORMAT: Final = 1
 """Raised whenever a gateway could misread a snapshot made for another format."""
@@ -132,6 +143,43 @@ class Snapshot(SnapshotModel):
 
     def canonical(self) -> bytes:
         return canonical_json(self.model_dump(mode="json"))
+
+
+class SnapshotError(ValueError):
+    """A snapshot that must not be used: badly signed, or not one this gateway can read."""
+
+
+def read_signed(data: bytes, signature: str, secrets: InternalSecrets) -> Snapshot:
+    """The snapshot in `data`, checked before any of it is parsed."""
+    try:
+        secrets.verify(data, signature)
+    except SigningError as error:
+        raise SnapshotError(str(error)) from None
+    try:
+        return Snapshot.model_validate_json(data)
+    except ValidationError as error:
+        # Signed but unreadable: made for another format, or by a broken control plane.
+        problems = "; ".join(
+            f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
+            for problem in error.errors(include_input=False, include_url=False)[:3]
+        )
+        raise SnapshotError(f"the snapshot cannot be read: {problems}") from None
+
+
+def to_file(data: bytes, signature: str) -> bytes:
+    """A signed snapshot as it is kept on disk: the signature on the first line."""
+    return signature.encode() + b"\n" + data
+
+
+def from_file(content: bytes, secrets: InternalSecrets) -> Snapshot:
+    signature, newline, data = content.partition(b"\n")
+    if not newline:
+        raise SnapshotError("the file has no signature")
+    try:
+        text = signature.decode("ascii")
+    except UnicodeDecodeError:
+        raise SnapshotError("the file has no signature") from None
+    return read_signed(data, text, secrets)
 
 
 def canonical_json(value: object) -> bytes:
