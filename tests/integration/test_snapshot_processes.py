@@ -2,12 +2,13 @@
 
 - A revoked key stops working on every gateway within two seconds, with Redis.
 - Without Redis, it stops working when each gateway next polls.
-- A gateway keeps serving, and starts again, from its kept snapshot while the control plane is
-  down. A gateway never connects to Postgres, so the control plane is the only thing to stop.
+- A gateway keeps serving while the control plane and Postgres are down, and a gateway
+  restarted during that outage is ready from its kept snapshot.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import secrets
 import time
@@ -40,6 +41,7 @@ from tallygate.sdk.models import (
     Target,
     TeamSpec,
 )
+from tallygate.testing.postgres import postgres_server
 from tallygate.testing.processes import free_port, run_tallygate, tallygate
 
 if TYPE_CHECKING:
@@ -251,24 +253,46 @@ async def test_without_redis_changes_arrive_by_polling(
                 await within(3, lambda: chat(port, key) == 401)
 
 
-async def test_a_gateway_starts_from_its_kept_snapshot_while_the_control_plane_is_down(
-    stack: Stack, admin: tuple[AdminClient, ExitStack], tmp_path: Path
-) -> None:
-    client, controlplane = admin
-    port, kept = free_port(), tmp_path / "state" / "snapshot"
-    with stack.gateway(port, kept):
-        _, key = await a_key(client, stack)
-        await within(5, lambda: chat(port, key) == 200)
-        controlplane.close()
-        # Still serving, with the control plane gone.
-        assert chat(port, key) == 200
-    assert kept.stat().st_mode & 0o777 == 0o600
+def migrated(database_url: str) -> None:
+    """Bring a new server's schema up to date, once Docker forwards its port."""
+    for attempt in range(50):
+        try:
+            run_tallygate("migrate", TALLYGATE_CONTROLPLANE_DATABASE_URL=database_url)
+        except AssertionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.2)
+        else:
+            return
 
-    with stack.gateway(port, kept):
-        assert chat(port, key) == 200
-        models = httpx2.get(
-            f"http://127.0.0.1:{port}/v1/models",
-            headers={"authorization": f"Bearer {key}"},
-            trust_env=False,
-        )
-        assert [model["id"] for model in models.json()["data"]] == ["chat"]
+
+async def test_traffic_survives_the_control_plane_and_postgres_stopping(
+    stack: Stack, tmp_path: Path
+) -> None:
+    """With a Postgres of its own, so that stopping it leaves the other tests theirs."""
+    with ExitStack() as outage:
+        database_url = outage.enter_context(postgres_server()) + "/postgres"
+        migrated(database_url)
+        stack = dataclasses.replace(stack, database_url=database_url)
+        controlplane = outage.enter_context(stack.controlplane())
+        client = await admin_client(stack)
+        port, kept = free_port(), tmp_path / "state" / "snapshot"
+        with stack.gateway(port, kept):
+            async with client:
+                _, key = await a_key(client, stack)
+            await within(5, lambda: chat(port, key) == 200)
+            controlplane.close()
+            outage.close()
+            # Still serving, with the control plane and Postgres gone.
+            assert chat(port, key) == 200
+        assert kept.stat().st_mode & 0o777 == 0o600
+
+        # Restarted during the outage, it is ready from disk.
+        with stack.gateway(port, kept):
+            assert chat(port, key) == 200
+            models = httpx2.get(
+                f"http://127.0.0.1:{port}/v1/models",
+                headers={"authorization": f"Bearer {key}"},
+                trust_env=False,
+            )
+            assert [model["id"] for model in models.json()["data"]] == ["chat"]
