@@ -1,14 +1,20 @@
 """Reading a directory of config documents, for file mode (ADR 0022).
 
-Every `.yaml` and `.yml` file under the directory is read once, in order of path. The documents
-and the fingerprint come from the same bytes, so a file that is replaced during a read cannot be
-half seen. Hidden names are skipped: Kubernetes mounts a ConfigMap through `..data` directories.
+Every `.yaml` and `.yml` file under the directory is read, in order of path, following links
+to files and directories. Hidden names are skipped: Kubernetes mounts a ConfigMap through
+`..data` directories. A file that cannot be read stops the read rather than being left out,
+since a document left out would be deleted from the store.
+
+The whole set is read twice, and a read is refused if the two differ, so files that are being
+replaced cannot be half seen. The documents and the fingerprint come from the same bytes.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, override
 
 import yaml
@@ -30,7 +36,6 @@ from tallygate.config.types import UnreadableSecretError, read_secret
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterator, Mapping
-    from pathlib import Path
 
     from tallygate.config.types import Scope
 
@@ -78,13 +83,39 @@ class _UniqueKeyLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep)
 
 
-def _files(directory: Path) -> Iterator[Path]:
-    for path in sorted(directory.rglob("*")):
-        relative = path.relative_to(directory)
-        if any(part.startswith(".") for part in relative.parts):
-            continue
-        if path.suffix in SUFFIXES and path.is_file():
-            yield path
+def _refuse(error: OSError) -> None:
+    raise error
+
+
+def _files(directory: Path) -> list[tuple[str, Path]]:
+    """Every config file, by its path relative to `directory`, in order of that path."""
+    found: list[tuple[str, Path]] = []
+    walked: set[str] = set()
+    for top, dirnames, filenames in os.walk(directory, followlinks=True, onerror=_refuse):
+        real = os.path.realpath(top)
+        if real in walked:
+            raise ConfigFilesError(f"{top}: a link leads back to a directory already read")
+        walked.add(real)
+        dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
+        here = Path(top)
+        for name in filenames:
+            path = here / name
+            if name.startswith(".") or path.suffix not in SUFFIXES:
+                continue
+            relative = path.relative_to(directory).as_posix()
+            if not path.is_file():
+                raise ConfigFilesError(f"{relative}: it is not a file that can be read")
+            found.append((relative, path))
+    return sorted(found)
+
+
+def _read_all(directory: Path) -> list[tuple[str, bytes]]:
+    try:
+        files = _files(directory)
+        return [(relative, path.read_bytes()) for relative, path in files]
+    except OSError as error:
+        where = error.filename or directory
+        raise ConfigFilesError(f"cannot read {where}: {error.strerror}") from None
 
 
 def _problems(error: ValidationError) -> str:
@@ -97,8 +128,14 @@ def _problems(error: ValidationError) -> str:
 def _documents(relative: str, data: bytes) -> Iterator[Placed]:
     try:
         raw = list(yaml.load_all(data, Loader=_UniqueKeyLoader))
-    except yaml.YAMLError as error:
-        raise ConfigFilesError(f"{relative}: {error}") from None
+    except yaml.MarkedYAMLError as error:
+        # Not `str(error)`: it quotes the lines around the problem.
+        mark = error.problem_mark or error.context_mark
+        place = "" if mark is None else f"line {mark.line + 1}, column {mark.column + 1}: "
+        raise ConfigFilesError(f"{relative}: {place}{error.problem or error.context}") from None
+    except (yaml.YAMLError, ValueError) as error:
+        # A value YAML cannot hold, such as the date 2026-02-30, is a ValueError.
+        raise ConfigFilesError(f"{relative}: {type(error).__name__}: {error}") from None
     for number, document in enumerate(raw, start=1):
         if document is None:
             continue
@@ -161,14 +198,12 @@ def read_config_files(directory: Path) -> ConfigFiles:
     """
     if not directory.is_dir():
         raise ConfigFilesError(f"the config directory {directory} does not exist")
+    read = _read_all(directory)
+    if _read_all(directory) != read:
+        raise ConfigFilesError(f"the files in {directory} changed while they were read")
     digest = hashlib.sha256()
     documents: list[Placed] = []
-    for path in _files(directory):
-        relative = path.relative_to(directory).as_posix()
-        try:
-            data = path.read_bytes()
-        except OSError as error:
-            raise ConfigFilesError(f"{relative}: cannot read it: {error.strerror}") from None
+    for relative, data in read:
         digest.update(f"{relative}\0{len(data)}\0".encode())
         digest.update(data)
         documents.extend(_documents(relative, data))
