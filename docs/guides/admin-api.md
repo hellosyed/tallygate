@@ -2,6 +2,24 @@
 
 The control plane serves the admin API at `/admin/v1`. The console and `tallyctl` use it, and so can your own scripts. Its OpenAPI description is at `/admin/v1/openapi.json`.
 
+## Starting it
+
+The control plane reads its settings from `TALLYGATE_CONTROLPLANE_*` environment variables, and needs the [secrets below](#secrets-the-control-plane-needs). With those set:
+
+```bash
+tallygate migrate
+tallygate bootstrap ann@example.com --name Ann --organization Example
+tallygate controlplane
+```
+
+- `migrate` brings the database schema up to date. It is safe to run again, and should run before every upgrade.
+- `bootstrap` creates the organisation and its first admin, and prints the admin's password once. It does nothing if the organisation exists already.
+- `controlplane` serves the admin API.
+
+Sign in with the printed password, then set your own with `POST /admin/v1/auth/password`.
+
+## Errors
+
 Every answer that is not a success has the same shape:
 
 ```json
@@ -54,6 +72,7 @@ curl -c cookies -H 'content-type: application/json' \
 
 - Requests that change something need the token in the `x-tallygate-csrf` header. `GET /admin/v1/auth/me` returns it again, for example after a page reload.
 - A session ends after 8 hours, after an hour without use, or with `POST /admin/v1/auth/logout`.
+- `POST /admin/v1/auth/password` with `currentPassword` and `newPassword` sets your own password, of at least 12 characters, and ends all your sessions. An admin sets someone else's with `PATCH /admin/v1/users/{id}`.
 - After 5 wrong passwords in a row, the account is locked for 15 minutes. The answer is the same for a wrong password, an unknown address and a locked account.
 
 The [settings reference](../reference/settings.md#control-plane) lists how to change these times.

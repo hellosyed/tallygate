@@ -3177,12 +3177,14 @@ dependencies = [
     { name = "fastapi" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "tallygate-config" },
     { name = "tallygate-core" },
     { name = "tallygate-events" },
     { name = "tallygate-plugins-api" },
     { name = "tallygate-store" },
     { name = "tallygate-telemetry" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -3192,12 +3194,14 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.168.4" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
     { name = "tallygate-config", editable = "packages/config" },
     { name = "tallygate-core", editable = "packages/core" },
     { name = "tallygate-events", editable = "packages/events" },
     { name = "tallygate-plugins-api", editable = "packages/plugins-api" },
     { name = "tallygate-store", editable = "packages/store" },
     { name = "tallygate-telemetry", editable = "packages/telemetry" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 
 [[package]]

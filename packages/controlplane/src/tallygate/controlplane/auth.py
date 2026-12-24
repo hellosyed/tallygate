@@ -39,6 +39,12 @@ class SignIn(ApiModel):
     password: Annotated[SecretStr, Field(min_length=1, max_length=1024)]
 
 
+class PasswordChange(ApiModel):
+    current_password: Annotated[SecretStr, Field(min_length=1, max_length=1024)]
+    new_password: Annotated[SecretStr, Field(min_length=12, max_length=1024)]
+    """At least 12 characters."""
+
+
 class TeamRole(ApiModel):
     team_id: UUID
     role: str
@@ -172,6 +178,48 @@ async def sign_out(
     await scope.sessions.end(caller.session_id)
     log = audit.Audit(scope, found.ids, request)
     await log.record(audit.actor_of(caller), "sign out", ("user", caller.actor_id))
+    response = Response(status_code=204)
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path="/admin",
+        secure=found.settings.secure_cookies,
+        httponly=True,
+        samesite="strict",
+    )
+    return response
+
+
+@router.post(
+    "/password",
+    status_code=204,
+    dependencies=[params.Depends(Myself())],
+    responses={403: {"description": "The current password is wrong"}},
+)
+async def change_password(
+    body: PasswordChange, caller: Caller, request: Request, opened: Connection, found: ServicesDep
+) -> Response:
+    """Set your own password. Every one of your sessions ends, this one too: sign in again.
+
+    A wrong current password counts towards locking the account, as at sign-in.
+    """
+    if caller.actor_type != "user":
+        raise ApiError(400, "not_a_user", "admin tokens have no password")
+    scope = OrgScope(opened, caller.org)
+    user = await scope.users.get(caller.actor_id)
+    if user is None:
+        raise ApiError(404, "not_found", "no such user")
+    passwords = found.passwords
+    current = body.current_password.get_secret_value()
+    if not await anyio.to_thread.run_sync(
+        _password_matches, passwords, user.password_hash, current
+    ):
+        await _count_failure(scope, found, request, user)
+        return error_response(403, "wrong_password", "the current password is wrong")
+    newer = await anyio.to_thread.run_sync(passwords.hash, body.new_password.get_secret_value())
+    await scope.users.signed_in(user.id, password_hash=newer)
+    await scope.sessions.end_all(user.id)
+    log = audit.Audit(scope, found.ids, request)
+    await log.record(audit.actor_of(caller), "change password", ("user", user.id))
     response = Response(status_code=204)
     response.delete_cookie(
         SESSION_COOKIE,
