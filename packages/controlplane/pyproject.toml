@@ -11,13 +11,20 @@ dependencies = [
     "fastapi>=0.168.4",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
     "tallygate-config",
     "tallygate-core",
     "tallygate-events",
     "tallygate-plugins-api",
     "tallygate-store",
     "tallygate-telemetry",
+    "uvicorn>=0.58.0",
 ]
+
+[project.entry-points."tallygate.commands"]
+controlplane = "tallygate.controlplane.command:controlplane"
+migrate = "tallygate.controlplane.command:migrate"
+bootstrap = "tallygate.controlplane.command:bootstrap"
 
 [tool.uv.sources]
 tallygate-config = { workspace = true }

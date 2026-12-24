@@ -27,6 +27,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 LOGIN = "/admin/v1/auth/login"
 LOGOUT = "/admin/v1/auth/logout"
 ME = "/admin/v1/auth/me"
+CHANGE_PASSWORD = "/admin/v1/auth/password"  # noqa: S105  A path, not a password.
 
 
 async def sign_in(client: httpx2.AsyncClient, email: str, password: str) -> httpx2.Response:
@@ -192,6 +193,48 @@ async def test_a_disabled_user_loses_their_session(
     scope = OrgScope(connection, world.org.id)
     await scope.users.update(world.admin.id, {"disabled_at": datetime.now(UTC)})
     assert (await client.get(ME)).status_code == 401
+
+
+async def test_changing_your_own_password(
+    client: httpx2.AsyncClient, world: World, seed: Seed, connection: AsyncConnection
+) -> None:
+    other = await sign_in(client, world.admin.email, world.password)
+    other_cookie = other.headers["set-cookie"].split(";")[0]
+    client.cookies.clear()
+    signed_in = await sign_in(client, world.admin.email, world.password)
+    csrf = {CSRF_HEADER: signed_in.json()["csrfToken"]}
+    new = secrets.token_urlsafe(16)
+
+    wrong = await client.post(
+        CHANGE_PASSWORD, headers=csrf, json={"currentPassword": "not it", "newPassword": new}
+    )
+    assert (wrong.status_code, wrong.json()["error"]["type"]) == (403, "wrong_password")
+    short = await client.post(
+        CHANGE_PASSWORD,
+        headers=csrf,
+        json={"currentPassword": world.password, "newPassword": "short"},
+    )
+    assert short.status_code == 422
+    # The session that changes it ends with every other one.
+    changed = await client.post(
+        CHANGE_PASSWORD, headers=csrf, json={"currentPassword": world.password, "newPassword": new}
+    )
+    assert changed.status_code == 204, changed.text
+    assert (await client.get(ME)).status_code == 401
+    client.cookies.clear()
+    assert (await client.get(ME, headers={"cookie": other_cookie})).status_code == 401
+    assert (await sign_in(client, world.admin.email, world.password)).status_code == 401
+    assert (await sign_in(client, world.admin.email, new)).status_code == 200
+    assert "change password" in await audit_actions(connection, world)
+    assert "sign in failed" in await audit_actions(connection, world)
+
+    issued, _ = await seed.token(world.org.id)
+    token = await client.post(
+        CHANGE_PASSWORD,
+        headers={"authorization": f"Bearer {issued.text}"},
+        json={"currentPassword": "x", "newPassword": new},
+    )
+    assert (token.status_code, token.json()["error"]["type"]) == (400, "not_a_user")
 
 
 async def test_admin_tokens(client: httpx2.AsyncClient, world: World, seed: Seed) -> None:

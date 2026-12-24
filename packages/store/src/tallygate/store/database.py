@@ -17,8 +17,13 @@ def connect(url: str) -> AsyncEngine:
 
     Migrations use an engine of their own, without the check: they change tables, not rows.
     """
-    if not url.startswith("postgresql+asyncpg://"):
-        raise ValueError("the store needs a postgresql+asyncpg:// URL")
-    engine = create_async_engine(url)
+    engine = connect_for_migrations(url)
     guard.install(engine)
     return engine
+
+
+def connect_for_migrations(url: str) -> AsyncEngine:
+    """An engine without the check, for `migrate.upgrade` and `migrate.downgrade` only."""
+    if not url.startswith("postgresql+asyncpg://"):
+        raise ValueError("the store needs a postgresql+asyncpg:// URL")
+    return create_async_engine(url)
