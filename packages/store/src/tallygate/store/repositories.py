@@ -270,6 +270,20 @@ class Organizations(_Scoped):
         found = await self._rows(select(table).where(table.c.id == self._org))
         return records.Organization.from_row(found[0]) if found else None
 
+    async def lock(self) -> None:
+        """Hold the organisation's row until the transaction ends, so that two holders wait for
+        each other.
+
+        `FOR NO KEY UPDATE` still lets other transactions add rows that refer to the
+        organisation, such as audit events, which take `FOR KEY SHARE` on it.
+        """
+        table = schema.organizations
+        statement = (
+            select(table.c.id).where(table.c.id == self._org).with_for_update(key_share=True)
+        )
+        if not await self._rows(statement):
+            raise NotFoundError(f"no organizations row {self._org}")
+
     async def add(self, organization: records.Organization) -> records.Organization:
         """Create the organisation this scope serves."""
         if organization.id != self._org:

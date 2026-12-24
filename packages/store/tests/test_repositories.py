@@ -421,6 +421,44 @@ async def test_the_organisation(store: AsyncEngine, orgs: tuple[Org, Org]) -> No
             await nobody.update({"name": "Nobody"})
 
 
+async def test_the_organisation_lock(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+    """Two holders wait for each other, while other changes to the organisation go on."""
+    ours, _ = orgs
+    async with store.connect() as holder, store.connect() as waiter:
+        held = await holder.begin()
+        await OrgScope(holder, ours.id).organization.lock()
+        async with store.begin() as other:
+            scope = OrgScope(other, ours.id)
+            await scope.api_keys.update(ours.api_key.id, {"revoked_at": datetime.now(UTC)})
+            await scope.audit_log.add(  # Refers to the organisation, so takes FOR KEY SHARE.
+                records.AuditEvent(
+                    id=new_id(),
+                    actor_type="system",
+                    actor_id=None,
+                    action="revoke key",
+                    target_type="key",
+                    target_id=str(ours.api_key.id),
+                )
+            )
+        taken = anyio.Event()
+
+        async def take() -> None:
+            async with waiter.begin():
+                await OrgScope(waiter, ours.id).organization.lock()
+                taken.set()
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(take)
+            await anyio.sleep(0.3)
+            assert not taken.is_set()
+            await held.commit()
+            with anyio.fail_after(5):
+                await taken.wait()
+    async with store.begin() as connection:
+        with pytest.raises(NotFoundError):
+            await OrgScope(connection, new_id()).organization.lock()
+
+
 async def test_memberships(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
     ours, theirs = orgs
     async with store.begin() as connection:
