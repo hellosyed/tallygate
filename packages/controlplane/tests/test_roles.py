@@ -715,6 +715,30 @@ async def test_signing_in_needs_nobody_and_me_needs_somebody(
         assert answer.status_code == (200 if who.headers else 401), who.label
 
 
+async def test_the_session_endpoints_leak_nothing(
+    client: httpx2.AsyncClient, cast: Cast, connection: AsyncConnection
+) -> None:
+    """Sign-in, sign-out, `/me` and the password change have no rule, so the matrix skips them."""
+    sign_in_body = {"email": cast.world.admin.email, "password": cast.world.password}
+    for who in cast.callers:
+        # `/me` gives a session its own CSRF token back, by design.
+        own = {secret_of(name, value) for name, value in who.headers.items() if name == CSRF_HEADER}
+        calls = [
+            ("GET", "/admin/v1/auth/me", None),
+            ("POST", "/admin/v1/auth/logout", None),
+            ("POST", "/admin/v1/auth/password", {"currentPassword": "no", "newPassword": "x" * 12}),
+            ("POST", "/admin/v1/auth/login", sign_in_body),
+        ]
+        for method, path, body in calls:
+            async with connection.begin_nested() as cell:
+                answer = await client.request(method, path, headers=who.headers, json=body)
+                client.cookies.clear()
+                text = answer.text + "".join(answer.headers.get_list("set-cookie"))
+                leaked = [s for s in cast.material if s in text and s not in own]
+                assert not leaked, f"{method} {path} as {who.label}: {answer.text}"
+                await cell.rollback()
+
+
 async def test_by_hand(client: httpx2.AsyncClient, cast: Cast) -> None:
     """A few cells written out, without `expected`."""
     by_label = {who.label: who.headers for who in cast.callers}
