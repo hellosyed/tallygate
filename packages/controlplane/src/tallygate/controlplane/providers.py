@@ -83,7 +83,7 @@ def provider_of(row: records.Provider, credential: str | None) -> Provider:
     return Provider.model_validate({**stored(row), "name": row.name, "spec": spec})
 
 
-async def _provider_columns(
+async def provider_columns(
     scope: OrgScope, services: Services, spec: ProviderSpec
 ) -> dict[str, object]:
     if spec.base_url is not None:
@@ -139,7 +139,7 @@ async def create_provider(
     new: NewProvider,
     response: Response,
 ) -> Provider:
-    values = await _provider_columns(access.scope, services, new.spec)
+    values = await provider_columns(access.scope, services, new.spec)
     row = await access.scope.providers.add(
         records.Provider.from_row({"id": services.ids.new(), "name": new.name, **values})
     )
@@ -173,7 +173,7 @@ async def update_provider(
     before = await _one_provider(access.scope, old)
     row = await access.scope.providers.update(
         provider_id,
-        await _provider_columns(access.scope, services, change.spec),
+        await provider_columns(access.scope, services, change.spec),
         expected_version=expected_version(if_match),
     )
     after = provider_of(row, change.spec.credential)
@@ -218,7 +218,7 @@ def deployment_of(row: records.Deployment, provider: str) -> Deployment:
     return Deployment.model_validate({**stored(row), "name": row.name, "spec": spec})
 
 
-async def _deployment_columns(scope: OrgScope, spec: DeploymentSpec) -> dict[str, object]:
+async def deployment_columns(scope: OrgScope, spec: DeploymentSpec) -> dict[str, object]:
     provider = await named(scope.providers, spec.provider, kind="provider")
     return {
         "provider_id": provider.id,
@@ -259,7 +259,7 @@ async def create_deployment(
     new: NewDeployment,
     response: Response,
 ) -> Deployment:
-    values = await _deployment_columns(access.scope, new.spec)
+    values = await deployment_columns(access.scope, new.spec)
     row = await access.scope.deployments.add(
         records.Deployment.from_row({"id": services.ids.new(), "name": new.name, **values})
     )
@@ -294,7 +294,7 @@ async def update_deployment(
     before = deployment_of(old, await _provider_name(access.scope, old))
     row = await access.scope.deployments.update(
         deployment_id,
-        await _deployment_columns(access.scope, change.spec),
+        await deployment_columns(access.scope, change.spec),
         expected_version=expected_version(if_match),
     )
     after = deployment_of(row, change.spec.provider)

@@ -29,7 +29,7 @@ from tallygate.controlplane.resources import (
     tag,
 )
 from tallygate.controlplane.roles import Access, allow
-from tallygate.controlplane.scopes import Described, describe, resolve
+from tallygate.controlplane.scopes import Described, Stored, describe, resolve
 from tallygate.core.money import Money
 from tallygate.store import records
 from tallygate.store.repositories import OrgScope
@@ -123,9 +123,16 @@ async def _rate_limit_columns(access: Access, spec: RateLimitSpec) -> dict[str, 
     """The columns, after checking the caller's role for the scope."""
     where = await resolve(access, spec.scope)
     access.check(where.team)
+    return await rate_limit_columns(access.scope, where, spec)
+
+
+async def rate_limit_columns(
+    store: OrgScope, where: Stored, spec: RateLimitSpec
+) -> dict[str, object]:
+    """The columns, for a scope already resolved. It checks no role."""
     route_id = None
     if spec.route is not None:
-        routes = await access.scope.routes.list(where={"name": spec.route}, limit=1)
+        routes = await store.routes.list(where={"name": spec.route}, limit=1)
         if not routes:
             raise ApiError(422, "invalid_request", f"there is no route called {spec.route!r}")
         route_id = routes[0].id
@@ -145,6 +152,11 @@ async def _budget_columns(access: Access, spec: BudgetSpec) -> dict[str, object]
     """The columns, after checking the caller's role for the scope."""
     where = await resolve(access, spec.scope)
     access.check(where.team)
+    return budget_columns(where, spec)
+
+
+def budget_columns(where: Stored, spec: BudgetSpec) -> dict[str, object]:
+    """The columns, for a scope already resolved. It checks no role."""
     return {
         "scope_type": where.scope_type,
         "scope_id": where.scope_id,

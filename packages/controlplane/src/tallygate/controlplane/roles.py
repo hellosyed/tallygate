@@ -143,7 +143,7 @@ class Allow:
     ) -> AsyncIterator[Access]:
         scope = OrgScope(opened, caller.org)
         access = Access(
-            caller, self.action, self.kind, scope, audit.Audit(scope, found.ids, request)
+            caller, self.action, self.kind, scope, audit.Audit.of(scope, found.ids, request)
         )
         if self.kind not in TEAM_KINDS:
             access.check(None)

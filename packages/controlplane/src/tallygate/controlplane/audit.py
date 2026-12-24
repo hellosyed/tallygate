@@ -11,6 +11,7 @@ from pydantic import JsonValue
 
 from tallygate.controlplane.addresses import client_address
 from tallygate.controlplane.context import Principal, services
+from tallygate.core.addresses import Address
 from tallygate.core.ids import IdGenerator
 from tallygate.store import records
 from tallygate.store.repositories import OrgScope
@@ -28,11 +29,19 @@ type Target = tuple[str, UUID | str | None]
 
 @dataclass(frozen=True)
 class Audit:
-    """Writes the audit log of one request, in its transaction."""
+    """Writes the audit log of one request, or of one load of the config files, in its
+    transaction."""
 
     scope: OrgScope
     ids: IdGenerator
-    request: Request
+    ip: Address | None
+    """Where the change came from: the client's address, or `None` for the system itself."""
+
+    @classmethod
+    def of(cls, scope: OrgScope, ids: IdGenerator, request: Request) -> Audit:
+        """The audit log of a request, with the client's address."""
+        trusted = services(request).settings.trusted_proxies
+        return cls(scope, ids, client_address(request, trusted))
 
     async def record(
         self,
@@ -56,6 +65,6 @@ class Audit:
                 target_id=None if target_id is None else str(target_id),
                 before=None if before is None else dict[str, object](before),
                 after=None if after is None else dict[str, object](after),
-                ip=client_address(self.request, services(self.request).settings.trusted_proxies),
+                ip=self.ip,
             )
         )

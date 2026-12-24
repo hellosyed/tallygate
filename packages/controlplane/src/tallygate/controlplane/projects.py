@@ -60,7 +60,7 @@ def project_of(row: records.Project, team_name: str) -> Project:
     return Project.model_validate({**stored(row), "name": row.name, "spec": spec})
 
 
-def _columns(spec: ProjectSpec, team: records.Team) -> dict[str, object]:
+def project_columns(spec: ProjectSpec, team: records.Team) -> dict[str, object]:
     return {
         "team_id": team.id,
         "display_name": spec.display_name,
@@ -153,7 +153,7 @@ async def update_project(
     old, old_team = await visible_project(access, project_id)
     team = await team_named(access, change.spec.team)
     row = await access.scope.projects.update(
-        project_id, _columns(change.spec, team), expected_version=expected_version(if_match)
+        project_id, project_columns(change.spec, team), expected_version=expected_version(if_match)
     )
     before, after = project_of(old, old_team), project_of(row, team.name)
     await access.record(

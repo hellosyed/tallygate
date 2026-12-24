@@ -8,12 +8,14 @@ guardrails, where their bindings say. Only organisation admins change either.
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Response
 
 from tallygate.config.documents import Binding, PolicySpec, RouteSpec
+from tallygate.config.types import Scope
 from tallygate.controlplane.context import ServicesDep
 from tallygate.controlplane.errors import ApiError
 from tallygate.controlplane.pages import DEFAULT_LIMIT, Cursor, Limit, Page, next_cursor
@@ -29,7 +31,7 @@ from tallygate.controlplane.resources import (
     tag,
 )
 from tallygate.controlplane.roles import Access, allow
-from tallygate.controlplane.scopes import describe, refuse_if_in_use, resolve
+from tallygate.controlplane.scopes import Stored, describe, refuse_if_in_use, resolve
 from tallygate.store import records
 from tallygate.store.repositories import OrgScope
 
@@ -93,7 +95,7 @@ async def route_of(store: OrgScope, row: records.Route) -> Route:
     return Route.model_validate({**stored(row), "name": row.name, "spec": spec})
 
 
-def _route_columns(spec: RouteSpec) -> dict[str, object]:
+def route_columns(spec: RouteSpec) -> dict[str, object]:
     return {
         "strategy": spec.strategy,
         "retry": spec.retry.model_dump(mode="json"),
@@ -103,7 +105,7 @@ def _route_columns(spec: RouteSpec) -> dict[str, object]:
     }
 
 
-async def _set_targets(store: OrgScope, route_id: UUID, spec: RouteSpec) -> None:
+async def set_targets(store: OrgScope, route_id: UUID, spec: RouteSpec) -> None:
     targets = []
     for position, target in enumerate(spec.targets):
         deployment = await named(store.deployments, target.deployment, kind="deployment")
@@ -139,10 +141,10 @@ async def create_route(
 ) -> Route:
     row = await access.scope.routes.add(
         records.Route.from_row(
-            {"id": services.ids.new(), "name": new.name, **_route_columns(new.spec)}
+            {"id": services.ids.new(), "name": new.name, **route_columns(new.spec)}
         )
     )
-    await _set_targets(access.scope, row.id, new.spec)
+    await set_targets(access.scope, row.id, new.spec)
     route = await route_of(access.scope, row)
     await access.record("create route", ("route", row.id), after=route.model_dump(mode="json"))
     tag(response, row.version)
@@ -170,9 +172,9 @@ async def update_route(
     before = await route_of(access.scope, old)
     # The route first, so that a stale If-Match stops the change before its targets move.
     row = await access.scope.routes.update(
-        route_id, _route_columns(change.spec), expected_version=expected_version(if_match)
+        route_id, route_columns(change.spec), expected_version=expected_version(if_match)
     )
-    await _set_targets(access.scope, route_id, change.spec)
+    await set_targets(access.scope, route_id, change.spec)
     after = await route_of(access.scope, row)
     await access.record(
         "update route",
@@ -218,9 +220,19 @@ async def policy_of(store: OrgScope, row: records.Policy) -> Policy:
 
 
 async def _set_bindings(access: Access, policy_id: UUID, spec: PolicySpec) -> None:
+    await set_bindings(access.scope, policy_id, spec, lambda scope: resolve(access, scope))
+
+
+async def set_bindings(
+    store: OrgScope,
+    policy_id: UUID,
+    spec: PolicySpec,
+    resolve_scope: Callable[[Scope], Awaitable[Stored]],
+) -> None:
+    """Replace a policy's bindings, with each scope resolved by `resolve_scope`."""
     bindings = []
     for binding in spec.bindings:
-        where = await resolve(access, binding.scope)
+        where = await resolve_scope(binding.scope)
         bindings.append(
             records.PolicyBinding(
                 policy_id=policy_id,
@@ -231,10 +243,10 @@ async def _set_bindings(access: Access, policy_id: UUID, spec: PolicySpec) -> No
         )
     if len({(b.scope_type, b.scope_id) for b in bindings}) != len(bindings):
         raise ApiError(422, "invalid_request", "a policy can be bound to a scope only once")
-    await access.scope.policy_bindings.replace(policy_id, bindings)
+    await store.policy_bindings.replace(policy_id, bindings)
 
 
-def _policy_columns(spec: PolicySpec) -> dict[str, object]:
+def policy_columns(spec: PolicySpec) -> dict[str, object]:
     return {"plugin": spec.plugin, "config": dict(spec.config), "run_order": spec.order}
 
 
@@ -258,7 +270,7 @@ async def create_policy(
 ) -> Policy:
     row = await access.scope.policies.add(
         records.Policy.from_row(
-            {"id": services.ids.new(), "name": new.name, **_policy_columns(new.spec)}
+            {"id": services.ids.new(), "name": new.name, **policy_columns(new.spec)}
         )
     )
     await _set_bindings(access, row.id, new.spec)
@@ -288,7 +300,7 @@ async def update_policy(
     old = await found(access.scope.policies, policy_id)
     before = await policy_of(access.scope, old)
     row = await access.scope.policies.update(
-        policy_id, _policy_columns(change.spec), expected_version=expected_version(if_match)
+        policy_id, policy_columns(change.spec), expected_version=expected_version(if_match)
     )
     await _set_bindings(access, policy_id, change.spec)
     after = await policy_of(access.scope, row)
