@@ -49,7 +49,8 @@ class CheckedBackend(httpcore2.AsyncNetworkBackend):
                 addresses = await self._resolve(host, port)
         except TimeoutError as error:
             raise httpcore2.ConnectTimeout(f"looking up {host} took too long") from error
-        except OSError as error:
+        except (OSError, UnicodeError) as error:
+            # A name with an empty or too long part fails to encode before it is looked up.
             raise httpcore2.ConnectError(f"cannot look up {host}") from error
         # One bad address is enough to refuse. A name that leads to both kinds is suspicious.
         for address in addresses:

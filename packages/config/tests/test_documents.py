@@ -156,6 +156,8 @@ REFUSED: dict[str, dict[str, JsonValue]] = {
     "address with a bad port": with_spec("Provider", baseUrl="https://example.com:port/v1"),
     "address that is not ASCII": with_spec("Provider", baseUrl="https://exämple.com/v1"),
     "address that is a file": with_spec("Provider", baseUrl="file:///etc/passwd"),
+    "address with an empty part": with_spec("Provider", baseUrl="https://api..example.com/v1"),
+    "address with a long part": with_spec("Provider", baseUrl=f"https://{'a' * 64}.example.com"),
     "credential in a header": with_spec(
         "Provider", settings={"extraHeaders": {"Authorization": "Bearer sk-1"}}
     ),

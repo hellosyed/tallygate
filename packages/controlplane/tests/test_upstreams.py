@@ -8,6 +8,7 @@ import pytest
 from tallygate.controlplane import upstreams
 from tallygate.controlplane.errors import ApiError
 from tallygate.controlplane.upstreams import check_upstream
+from tallygate.core.addresses import resolve
 
 pytestmark = pytest.mark.anyio
 
@@ -86,3 +87,8 @@ async def test_the_lookup_uses_the_urls_port() -> None:
     await check_upstream("http://public.test", allow_private=False, resolver=resolver)
     await check_upstream("http://public.test:8443", allow_private=False, resolver=resolver)
     assert LOOKED_UP == [("public.test", 443), ("public.test", 80), ("public.test", 8443)]
+
+
+async def test_a_name_that_dns_cannot_hold_does_not_break_the_check() -> None:
+    # The real lookup raises UnicodeError for it. Config validation refuses it before this.
+    await check_upstream("https://api..provider.test", allow_private=False, resolver=resolve)
