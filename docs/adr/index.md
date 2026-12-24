@@ -21,5 +21,6 @@ Each record covers one decision: the situation, what was chosen, and what it cos
 | [0019](0019-roles-and-audit.md) | Roles in the admin API, and what is recorded |
 | [0020](0020-admin-api-client.md) | A Python client generated from the admin API |
 | [0021](0021-config-snapshots.md) | Config reaches the gateway as signed snapshots |
+| [0022](0022-config-from-files.md) | Config from a directory of files is loaded into the store |
 
 The missing numbers are reserved for decisions that are still to be made.
