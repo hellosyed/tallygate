@@ -111,6 +111,7 @@ def test_a_connection_must_serve_an_organisation() -> None:
 
 def test_lookups_are_named_and_only_read() -> None:
     assert {
+        "the organization",
         "user by email",
         "api key by prefix",
         "admin token by prefix",

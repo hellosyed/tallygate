@@ -39,7 +39,13 @@ LOOKUP_OPTION: Final = "tallygate_lookup"
 """The execution option that names one of `LOOKUPS`."""
 
 LOOKUPS: Final = frozenset(
-    {"user by email", "api key by prefix", "admin token by prefix", "session by id"}
+    {
+        "the organization",
+        "user by email",
+        "api key by prefix",
+        "admin token by prefix",
+        "session by id",
+    }
 )
 """Reads that happen before anyone knows the organisation. Each is used by one function in
 `tallygate.store.lookups`, and a test keeps it that way."""

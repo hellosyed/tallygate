@@ -3,29 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import Literal
 from uuid import UUID
 
 from fastapi import Request
 from pydantic import JsonValue
 
-from tallygate.controlplane.context import Principal
+from tallygate.controlplane.addresses import client_address
+from tallygate.controlplane.context import Principal, services
 from tallygate.core.ids import IdGenerator
 from tallygate.store import records
 from tallygate.store.repositories import OrgScope
 
 type Actor = tuple[Literal["user", "admin_token", "system"], UUID | None]
-
-
-def client_address(request: Request) -> IPv4Address | IPv6Address | None:
-    """The address the request came from, if it is one. Proxies are not trusted."""
-    if request.client is None:
-        return None
-    try:
-        return ip_address(request.client.host)
-    except ValueError:
-        return None
 
 
 def actor_of(caller: Principal) -> Actor:
@@ -66,6 +56,6 @@ class Audit:
                 target_id=None if target_id is None else str(target_id),
                 before=None if before is None else dict[str, object](before),
                 after=None if after is None else dict[str, object](after),
-                ip=client_address(self.request),
+                ip=client_address(self.request, services(self.request).settings.trusted_proxies),
             )
         )

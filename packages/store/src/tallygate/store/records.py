@@ -72,9 +72,6 @@ class User(Changes):
     oidc_subject: str | None = None
     is_org_admin: bool = False
     disabled_at: datetime | None = None
-    failed_logins: int = 0
-    """Wrong passwords since the last good one."""
-    locked_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

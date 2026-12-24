@@ -559,10 +559,6 @@ class User(ApiModel):
     Whether the user can sign in with a password.
     """
     disabled: bool
-    locked: bool
-    """
-    Whether too many wrong passwords have locked the account for now.
-    """
     version: int
     created_at: AwareDatetime
     updated_at: AwareDatetime
@@ -584,7 +580,7 @@ class UserChange(ApiModel):
     """
     password: Annotated[str | None, Field(max_length=1024, min_length=12)] = None
     """
-    A new password. It ends the user's sessions and unlocks the account.
+    A new password. It ends the user's sessions.
     """
 
 

@@ -38,11 +38,14 @@ RESPONSES: dict[int | str, dict[str, object]] = {
 class ApiError(Exception):
     """An answer other than success. Raising it also undoes the request's changes."""
 
-    def __init__(self, status: int, kind: str, message: str) -> None:
+    def __init__(
+        self, status: int, kind: str, message: str, headers: dict[str, str] | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.kind = kind
         self.message = message
+        self.headers = headers
 
 
 def not_found(what: str = "resource") -> ApiError:
@@ -53,14 +56,18 @@ def forbidden() -> ApiError:
     return ApiError(403, "forbidden", "your role does not allow this")
 
 
-def error_response(status: int, kind: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"type": kind, "message": message}}, status_code=status)
+def error_response(
+    status: int, kind: str, message: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        {"error": {"type": kind, "message": message}}, status_code=status, headers=headers
+    )
 
 
 async def _api_error(_request: Request, error: Exception) -> JSONResponse:
     if not isinstance(error, ApiError):
         raise error
-    return error_response(error.status, error.kind, error.message)
+    return error_response(error.status, error.kind, error.message, error.headers)
 
 
 async def _http_error(_request: Request, error: Exception) -> JSONResponse:

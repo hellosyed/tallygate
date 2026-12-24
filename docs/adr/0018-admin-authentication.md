@@ -19,9 +19,13 @@ The admin API can read every team's configuration, issue gateway keys and replac
 
 - Passwords are hashed with Argon2id, using the defaults of `argon2-cffi` (the low-memory profile of RFC 9106). A hash made with older settings is replaced at the next successful sign-in. Hashing runs in a worker thread, so it does not hold up other requests.
 - Signing in creates a **session**. Its cookie holds the session id and its secret, and is `HttpOnly`, `Secure` and `SameSite=Strict`, limited to `/admin`. A session ends after 8 hours, after 1 hour without use, or at sign-out.
-- Finding a session by its id happens before the organisation is known, so it is a fourth named lookup in the store's guard ([ADR 0016](0016-store-and-tenancy.md)).
+- Finding a session by its id happens before the organisation is known, so it is a named lookup in the store's guard ([ADR 0016](0016-store-and-tenancy.md)).
 - Changes made with a session also need a **CSRF token** in the `x-tallygate-csrf` header. The token is returned when signing in and by `GET /auth/me`, and only its HMAC is stored. `SameSite=Strict` already stops most cross-site requests; the token covers browsers and proxies that do not honour it.
-- **Lockout:** after 5 wrong passwords in a row, the account is locked for 15 minutes. The count is raised in SQL, so parallel guesses cannot get past it. The answer is the same for an unknown address, a wrong password, a locked account and a disabled user, and an unknown address still costs one Argon2 check, so the time taken gives nothing away either.
+- **Failed sign-ins slow down; accounts are never locked.** A lock would let anyone who knows an admin's email keep that admin out. Instead each try is counted before the password is checked, under an HMAC of the email and the client's address together: the first 5 wrong passwords cost nothing, then each next try waits 1 second, doubling up to 15 minutes. A good password clears the count. Failures from one address never hold up the right password from another.
+- Each address is also counted across all emails, with 100 free tries, so one address cannot guess at many accounts.
+- The count goes up in one SQL statement that holds the row until the request ends, so parallel guesses wait for each other and are all counted. A try that must wait gets `429` with `Retry-After`, and is not counted.
+- Unknown emails are counted the same way and cost the same Argon2 check, so neither the answer nor its timing says which emails exist. Counting needs the organisation before the email is known, so reading the installation's one organisation is a fifth named lookup.
+- **The client's address** is the address the request came from. `X-Forwarded-For` is read only when that address is one of the configured `trusted_proxies`, and then from the right, past trusted hops. By default nothing is trusted.
 
 ### Automation
 
@@ -29,10 +33,10 @@ The admin API can read every team's configuration, issue gateway keys and replac
 
 ### Recorded
 
-Signing in, failing to, being locked out and signing out are written to the audit log, like every change.
+Signing in, failing to and signing out are written to the audit log, like every change.
 
 ## Consequences
 
 - Losing the pepper makes every gateway key, admin token and session invalid at once. Operators keep it as safely as the key-encryption key.
 - Sign-in by single sign-on is not part of this; when it comes, it creates the same sessions.
-- Lockout is per account. Somebody trying many accounts from one address is only slowed down by the rate limits in front of the API, which come later.
+- **Known limit:** guessing one account's password from many addresses is slowed per address only. A per-account limit would bring back the lockout. Long passwords (at least 12 characters) and Argon2 are what protect against it.

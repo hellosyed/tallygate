@@ -16,6 +16,7 @@ from sqlalchemy import (
     DateTime,
     Double,
     ForeignKeyConstraint,
+    Index,
     Integer,
     LargeBinary,
     MetaData,
@@ -168,14 +169,11 @@ users = Table(
     Column("is_org_admin", Boolean, nullable=False, server_default=text("false")),
     Column("disabled_at", DateTime(timezone=True)),
     # Wrong passwords since the last good one.
-    Column("failed_logins", Integer, nullable=False, server_default=text("0")),
-    Column("locked_until", DateTime(timezone=True)),
     *_changes(),
     _org_reference(),
     _referable(),
     # Unique regardless of case, without an index on an expression.
     CheckConstraint("email = lower(email) AND email LIKE '%_@_%'", "email"),
-    _not_negative("failed_logins"),
 )
 
 teams = Table(
@@ -303,6 +301,23 @@ sessions = Table(
     ),
 )
 """Signed-in people. Only HMACs of the cookie's secret and of the CSRF token are kept."""
+
+sign_in_attempts = Table(
+    "sign_in_attempts",
+    metadata,
+    _org(),
+    Column("key_hmac", LargeBinary, nullable=False),
+    Column("failures", Integer, nullable=False),
+    Column("next_attempt_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint(ORG_COLUMN, "key_hmac"),
+    _org_reference(),
+    CheckConstraint("octet_length(key_hmac) = 32", "key_length"),
+    _not_negative("failures"),
+    Index("ix_sign_in_attempts_org_id_updated_at", ORG_COLUMN, "updated_at"),
+)
+"""Failed sign-ins, counted for an email and address together, and for an address alone
+(ADR 0018). Keys are HMACs, so neither emails nor addresses are kept here."""
 
 credentials = Table(
     "credentials",
