@@ -62,3 +62,5 @@ nav:
       - adr/0015-prices-that-depend-on-the-request.md
       - adr/0016-store-and-tenancy.md
       - adr/0017-credential-encryption.md
+      - adr/0018-admin-authentication.md
+      - adr/0019-roles-and-audit.md
