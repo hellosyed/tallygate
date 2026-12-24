@@ -358,12 +358,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:testing]
-name = testing imports only core, providers, store
+name = testing imports only core, config, providers, store
 type = forbidden
 source_modules =
     tallygate.testing
 forbidden_modules =
-    tallygate.config
     tallygate.telemetry
     tallygate.events
     tallygate.plugins_api

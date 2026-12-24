@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 from typing import TYPE_CHECKING
 
 import httpx2
 import pytest
 
+from tallygate.config import tokens
 from tallygate.core.clock import SystemClock
 from tallygate.dataplane.app import Dataplane
-from tallygate.dataplane.runtime import Current
-from tallygate.dataplane.static_config import read_config
+from tallygate.dataplane.auth import Authenticator
+from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.providers.httpcore_client import HttpcoreClient
 from tallygate.testing.fake_provider.app import FakeProvider
 from tallygate.testing.server import Slot, running
+from tallygate.testing.snapshots import Secrets, sending, snapshot_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -23,7 +26,8 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from starlette.types import ASGIApp, Receive, Scope, Send
 
-    from tallygate.dataplane.static_config import StaticConfig
+    from tallygate.config.snapshot import Snapshot
+    from tallygate.dataplane.runtime import Runtime
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
@@ -132,32 +136,54 @@ def upstream() -> Iterator[tuple[Slot, str]]:
         yield slot, url
 
 
+SECRETS = Secrets()
+KEY = tokens.issue("gateway key")
+"""The key that every request to these gateways has, unless it brings its own."""
+PROVIDER_SECRET = secrets.token_urlsafe(16)
+"""What the gateway sends the fake provider as its credential."""
+
+
 @pytest.fixture(scope="session")
-def config(upstream: tuple[Slot, str]) -> StaticConfig:
+def snapshot(upstream: tuple[Slot, str]) -> Snapshot:
     with pytest.MonkeyPatch.context() as environment:
-        environment.setenv("FAKE_KEY", "fake-secret")
-        return read_config(configuration(upstream[1]), SystemClock())
+        environment.setenv("FAKE_KEY", PROVIDER_SECRET)
+        return snapshot_of(configuration(upstream[1]), SECRETS, (KEY,))
 
 
-def _dataplane(config: StaticConfig, max_request_bytes: int) -> ASGIApp:
-    current = Current(lambda: HttpcoreClient(allow_private=True), SystemClock(), config.runtime())
-    return Dataplane(current, max_request_bytes=max_request_bytes).app()
+@pytest.fixture
+def runtime(snapshot: Snapshot) -> Runtime:
+    """A new one each time: a runtime belongs to one gateway."""
+    return build_runtime(snapshot, SECRETS.keyring, SystemClock())
+
+
+def with_key(app: ASGIApp) -> ASGIApp:
+    return sending(KEY, app)
+
+
+def authenticator() -> Authenticator:
+    return Authenticator(SECRETS.peppered, (), SystemClock())
+
+
+def _dataplane(runtime: Runtime, max_request_bytes: int) -> ASGIApp:
+    current = Current(lambda: HttpcoreClient(allow_private=True), SystemClock(), runtime)
+    return with_key(Dataplane(current, authenticator(), max_request_bytes=max_request_bytes).app())
 
 
 @pytest.fixture(scope="session")
-def gateway(config: StaticConfig) -> Iterator[str]:
-    with running(_dataplane(config, MAX_REQUEST_BYTES)) as url:
+def gateway(snapshot: Snapshot) -> Iterator[str]:
+    runtime = build_runtime(snapshot, SECRETS.keyring, SystemClock())
+    with running(_dataplane(runtime, MAX_REQUEST_BYTES)) as url:
         yield url
 
 
 @pytest.fixture(scope="module")
-def watched_gateway(config: StaticConfig) -> Iterator[tuple[Slot, str]]:
+def watched_gateway(snapshot: Snapshot) -> Iterator[tuple[Slot, str]]:
     """A gateway whose event loop logs every callback that takes longer than 50 ms.
 
     Another app can take its place in the slot, to check that this works.
     """
     slot = Slot()
-    slot.app = _dataplane(config, 32 * 1024 * 1024)
+    slot.app = _dataplane(build_runtime(snapshot, SECRETS.keyring, SystemClock()), 32 * 1024 * 1024)
 
     async def watched(scope: Scope, receive: Receive, send: Send) -> None:
         loop = asyncio.get_running_loop()

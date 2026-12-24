@@ -61,8 +61,6 @@ class Runtime:
     loaded_at: datetime
     version: int | None = None
     sha256: str | None = None
-    authenticated: bool = True
-    """Whether requests need a gateway key. Only the temporary YAML file serves without."""
     adapters: dict[str, ProviderAdapter] = field(default_factory=dict)
     """By provider name, made when the runtime is first used."""
 
@@ -109,6 +107,9 @@ class Current:
             await self._close_unused()
 
     def _install(self, runtime: Runtime) -> None:
+        # Its adapters hold this holder's clients, which close when no runtime needs them.
+        if runtime.adapters:
+            raise ValueError("a runtime can be installed once; build a new one")
         for target in runtime.targets.values():
             name = target.endpoint.name
             if name not in self._clients:

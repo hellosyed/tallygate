@@ -12,6 +12,8 @@ from tallygate.core.openai.embeddings import EmbeddingResponse
 from tallygate.core.openai.models import ModelList
 from tallygate.testing.golden import canonical, golden_files
 
+from .conftest import KEY, PROVIDER_SECRET
+
 if TYPE_CHECKING:
     import httpx2
     from pydantic import JsonValue
@@ -53,11 +55,13 @@ def test_a_chat_completion(client: httpx2.Client) -> None:
 def test_the_provider_gets_its_own_model_name_and_credential(
     client: httpx2.Client, provider: FakeProvider
 ) -> None:
-    client.post(CHAT, json=chat(), headers={"authorization": "Bearer caller", "x-private": "1"})
+    headers = {"authorization": f"Bearer {KEY.text}", "x-private": "1"}
+    client.post(CHAT, json=chat(), headers=headers)
     received = provider.last_request
     assert received is not None
     assert received.body["model"] == "fake/tokens=5"
-    assert received.headers["authorization"] == "Bearer fake-secret"
+    # The provider's credential, never the caller's key.
+    assert received.headers["authorization"] == f"Bearer {PROVIDER_SECRET}"
     assert "x-private" not in received.headers
 
 

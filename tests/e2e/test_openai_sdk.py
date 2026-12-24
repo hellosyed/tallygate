@@ -11,8 +11,10 @@ import httpx2
 import openai
 import pytest
 
+from tallygate.config import tokens
 from tallygate.testing.processes import free_port, tallygate
 from tallygate.testing.server import eventually
+from tallygate.testing.snapshots import Secrets, snapshot_of, write_snapshot
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -23,6 +25,9 @@ pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).parents[2]
 EXAMPLE = ROOT / "examples" / "config" / "local.yaml"
+
+SECRETS = Secrets()
+KEY = tokens.issue("gateway key")
 
 HELLO: list[ChatCompletionMessageParam] = [{"role": "user", "content": "Say hello."}]
 
@@ -76,7 +81,6 @@ def provider() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def gateway(provider: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    config = tmp_path_factory.mktemp("config") / "config.yaml"
     routes = [
         ROUTE.format(name=name, script=script, provider="fake")
         for name, script in MORE_ROUTES.items()
@@ -87,22 +91,27 @@ def gateway(provider: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator
     )
     example = EXAMPLE.read_text().replace("http://127.0.0.1:9090", provider)
     assert provider in example
-    config.write_text(example + "".join(routes))
+    # The gateway starts from a snapshot it kept, as it does while the control plane is down.
+    kept = tmp_path_factory.mktemp("state") / "snapshot"
+    write_snapshot(kept, snapshot_of(example + "".join(routes), SECRETS, (KEY,)), SECRETS)
     port = free_port()
     url = f"http://127.0.0.1:{port}"
     with tallygate(
         "dataplane",
         ready=f"{url}/readyz",
-        TALLYGATE_DATAPLANE_CONFIG_FILE=str(config),
+        TALLYGATE_DATAPLANE_CONTROL_PLANE_URL=f"http://127.0.0.1:{free_port()}",
+        TALLYGATE_DATAPLANE_SNAPSHOT_FILE=str(kept),
+        TALLYGATE_DATAPLANE_POLL_SECONDS="300",
         TALLYGATE_DATAPLANE_PORT=str(port),
         TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS="true",
+        **SECRETS.environment,
     ):
         yield url
 
 
 @pytest.fixture
 def client(gateway: str) -> Iterator[openai.OpenAI]:
-    with openai.OpenAI(base_url=f"{gateway}/v1", api_key="unused", max_retries=0) as client:
+    with openai.OpenAI(base_url=f"{gateway}/v1", api_key=KEY.text, max_retries=0) as client:
         yield client
 
 
@@ -146,7 +155,7 @@ def test_the_streaming_helper(client: openai.OpenAI) -> None:
 @pytest.mark.anyio
 async def test_the_async_client(gateway: str) -> None:
     async with openai.AsyncOpenAI(
-        base_url=f"{gateway}/v1", api_key="unused", max_retries=0
+        base_url=f"{gateway}/v1", api_key=KEY.text, max_retries=0
     ) as client:
         stream = await client.chat.completions.create(
             model="chat-default", messages=HELLO, stream=True
@@ -293,3 +302,14 @@ def test_a_forced_tool_choice_is_refused(client: openai.OpenAI) -> None:
             model="claude", messages=HELLO, tools=[WEATHER], tool_choice="required"
         )
     assert caught.value.param == "tool_choice"
+
+
+def test_a_wrong_key_is_the_usual_exception(gateway: str) -> None:
+    wrong = tokens.issue("gateway key").text
+    with (
+        openai.OpenAI(base_url=f"{gateway}/v1", api_key=wrong, max_retries=0) as client,
+        pytest.raises(openai.AuthenticationError) as caught,
+    ):
+        client.models.list()
+    assert caught.value.code == "invalid_api_key"
+    assert wrong not in str(caught.value)

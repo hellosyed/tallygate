@@ -35,10 +35,8 @@ class Authenticator:
     trusted_proxies: Sequence[Network]
     clock: Clock
 
-    def check(self, runtime: Runtime, request: Request, use: Use) -> SnapshotKey | None:
-        """The caller's key, if it may do this. `None` when the runtime needs no keys."""
-        if not runtime.authenticated:
-            return None
+    def check(self, runtime: Runtime, request: Request, use: Use) -> SnapshotKey:
+        """The caller's key, if it may do this."""
         scheme, _, text = request.headers.get("authorization", "").partition(" ")
         found = tokens.parse("gateway key", text.strip()) if scheme.lower() == "bearer" else None
         key = None if found is None else runtime.keys.get(found[0])
@@ -62,10 +60,10 @@ class Authenticator:
         return key
 
 
-def may_use(key: SnapshotKey | None, alias: str) -> bool:
-    return key is None or not key.allowed_routes or alias in key.allowed_routes
+def may_use(key: SnapshotKey, alias: str) -> bool:
+    return not key.allowed_routes or alias in key.allowed_routes
 
 
-def check_route(key: SnapshotKey | None, alias: str) -> None:
+def check_route(key: SnapshotKey, alias: str) -> None:
     if not may_use(key, alias):
         raise PermissionDeniedError(f"This key may not use the model '{alias[:100]}'.")

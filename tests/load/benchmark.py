@@ -37,15 +37,17 @@ import httpcore2
 import uvicorn
 import uvloop
 
+from tallygate.config import tokens
 from tallygate.core.clock import SystemClock
 from tallygate.core.errors import ErrorClass, UpstreamError
 from tallygate.dataplane.app import Dataplane
-from tallygate.dataplane.runtime import Current
-from tallygate.dataplane.static_config import read_config
+from tallygate.dataplane.auth import Authenticator
+from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.providers.http import RawResponse, UpstreamClient, UpstreamRequest
 from tallygate.providers.httpcore_client import HttpcoreClient
 from tallygate.providers.sse import SSEDecoder
 from tallygate.testing.server import eventually
+from tallygate.testing.snapshots import Secrets, sending, snapshot_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -175,9 +177,13 @@ def serve_gateway(client: str, port: int, provider: str, stamping: str) -> None:
     if client == "bare proxy":
         proxy = bare_proxy(provider, stamping)
     else:
-        config = read_config(configuration(provider, stamping), SystemClock())
-        current = Current(new_client, SystemClock(), config.runtime())
-        proxy = Dataplane(current, max_request_bytes=1024 * 1024).app()
+        # Every request carries a key, which the gateway checks as it would in production.
+        secrets, key = Secrets(), tokens.issue("gateway key")
+        snapshot = snapshot_of(configuration(provider, stamping), secrets, (key,))
+        runtime = build_runtime(snapshot, secrets.keyring, SystemClock())
+        current = Current(new_client, SystemClock(), runtime)
+        authenticator = Authenticator(secrets.peppered, (), SystemClock())
+        proxy = sending(key, Dataplane(current, authenticator, max_request_bytes=1024**2).app())
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["path"] == "/cpu":

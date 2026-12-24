@@ -20,7 +20,6 @@ from tallygate.dataplane.auth import Authenticator
 from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.dataplane.settings import DataplaneSettings
 from tallygate.dataplane.snapshots import SnapshotSource, listen_for_changes
-from tallygate.dataplane.static_config import ConfigError, load_config
 from tallygate.providers.httpcore_client import HttpcoreClient
 
 if TYPE_CHECKING:
@@ -44,8 +43,8 @@ def _settings() -> DataplaneSettings:
         sys.exit(2)
 
 
-def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource | None]:
-    """The gateway, and the source of its snapshots unless it serves a YAML file."""
+def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource]:
+    """The gateway, and the source of its snapshots."""
     clock = SystemClock()
 
     def new_client() -> HttpcoreClient:
@@ -53,14 +52,6 @@ def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource 
             allow_private=settings.allow_private_upstreams,
             max_connections=settings.max_connections,
         )
-
-    if settings.config_file is not None:
-        try:
-            config = load_config(settings.config_file, clock)
-        except ConfigError as error:
-            _fail(str(error))
-        current = Current(new_client, clock, config.runtime())
-        return Dataplane(current, max_request_bytes=settings.max_request_bytes).app(), None
 
     try:
         secrets = InternalSecrets.load(settings.internal_secret)
@@ -98,9 +89,9 @@ def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource 
 
     app = Dataplane(
         current,
+        Authenticator(pepper, settings.trusted_proxies, clock),
         max_request_bytes=settings.max_request_bytes,
         lifespan=polling,
-        authenticator=Authenticator(pepper, settings.trusted_proxies, clock),
     )
     return app.app(), source
 
@@ -117,6 +108,6 @@ def dataplane() -> None:
         http="httptools",
         access_log=False,
         server_header=False,
-        # Forwarded headers are only for logs, which do not exist yet, so nobody is trusted.
+        # The gateway reads X-Forwarded-For itself, only from its trusted proxies.
         proxy_headers=False,
     )

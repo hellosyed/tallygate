@@ -233,8 +233,11 @@ async def test_a_request_keeps_the_runtime_it_started_with(keyring: crypto.Keyri
             assert newer.targets == {}
     assert [client.open for client in clients] == [False]
 
+    # A runtime is installed once.
+    with pytest.raises(ValueError, match="installed once"):
+        await current.swap(first)
     # A provider that stays keeps its client.
-    await current.swap(first)
+    await current.swap(runtime_of(keyring, 3, {"chat": {"targets": [{"deployment": "small"}]}}))
     await current.swap(runtime_of(keyring, 4, {"other": {"targets": [{"deployment": "small"}]}}))
     assert [client.open for client in clients] == [False, True]
     await current.aclose()
@@ -396,7 +399,7 @@ async def test_run_polls_again_when_asked(keys: InternalSecrets, keyring: crypto
 
 async def test_ready_only_with_a_snapshot(keyring: crypto.Keyring) -> None:
     current = Current(Client, CLOCK)
-    app = Dataplane(current, max_request_bytes=1000, authenticator=AUTHENTICATOR).app()
+    app = Dataplane(current, AUTHENTICATOR, max_request_bytes=1000).app()
     async with httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app), base_url="http://gateway.test"
     ) as client:

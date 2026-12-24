@@ -11,6 +11,8 @@ dependencies = [
     "httpx2>=2.18.1",
     "pydantic>=2.14.4",
     "starlette>=1.11.2",
+    "pyyaml>=6.0.5",
+    "tallygate-config",
     "tallygate-core",
     "tallygate-providers",
     "tallygate-store",
@@ -22,6 +24,7 @@ dependencies = [
 fake-provider = "tallygate.testing.fake_provider.command:fake_provider"
 
 [tool.uv.sources]
+tallygate-config = { workspace = true }
 tallygate-core = { workspace = true }
 tallygate-providers = { workspace = true }
 tallygate-store = { workspace = true }

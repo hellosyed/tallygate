@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated
 
 from pydantic import (
     AnyHttpUrl,
@@ -12,7 +12,6 @@ from pydantic import (
     IPvAnyNetwork,
     PositiveInt,
     SecretStr,
-    model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -26,7 +25,7 @@ class DataplaneSettings(BaseSettings):
         env_prefix="TALLYGATE_DATAPLANE_", frozen=True, use_attribute_docstrings=True
     )
 
-    control_plane_url: AnyHttpUrl | None = None
+    control_plane_url: AnyHttpUrl
     """The control plane's internal API, such as `http://controlplane:8082`, to get config
     snapshots from."""
     snapshot_file: Path | None = None
@@ -50,12 +49,8 @@ class DataplaneSettings(BaseSettings):
     kek_file: Path | None = None
     """A file with the key-encryption keys, newest first, to decrypt provider credentials.
     Without it, they are read from `TALLYGATE_KEK`."""
-    config_file: Path | None = None
-    """Temporary: a YAML file with the providers, deployments and routes to serve, read once at
-    the start, instead of a control plane. Requests are not authenticated in this mode."""
     host: str = "127.0.0.1"
-    """The address to listen on. With a YAML file there is no authentication, so only this
-    machine can connect unless you change it."""
+    """The address to listen on."""
     port: PositiveInt = 8080
     """The port to listen on."""
     allow_private_upstreams: bool = False
@@ -65,12 +60,6 @@ class DataplaneSettings(BaseSettings):
     """The largest request body to accept. Larger ones get a 413 error."""
     max_connections: PositiveInt = 1000
     """The most connections to open to one provider. Each request in progress uses one."""
-
-    @model_validator(mode="after")
-    def _one_source(self) -> Self:
-        if (self.control_plane_url is None) == (self.config_file is None):
-            raise ValueError("set either control_plane_url or config_file")
-        return self
 
     @property
     def internal_secret(self) -> SecretSource:

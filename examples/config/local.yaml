@@ -1,5 +1,5 @@
 # Two models from the fake provider, to try the gateway without an account or any cost.
-# Start `tallygate fake-provider` first.
+# `just dev` serves them.
 apiVersion: tallygate.dev/v1alpha1
 kind: Provider
 metadata:

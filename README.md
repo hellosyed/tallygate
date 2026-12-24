@@ -34,7 +34,7 @@ You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), [pre-c
 ```bash
 just setup
 just lint test
-just dev         # the gateway on port 8080, with a fake provider behind it
+just dev         # the gateway on port 8080, with a fake provider behind it and a key for it
 ```
 
 [Development](docs/development.md) has the details, and [CONTRIBUTING](CONTRIBUTING.md) the conventions.

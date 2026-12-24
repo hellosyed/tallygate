@@ -15,8 +15,10 @@ from tallygate.dataplane.runtime import Current
 from tallygate.providers.http import RawResponse, UpstreamClient, UpstreamRequest
 from tallygate.testing.server import running
 
+from .conftest import authenticator, with_key
+
 if TYPE_CHECKING:
-    from tallygate.dataplane.static_config import StaticConfig
+    from tallygate.dataplane.runtime import Runtime
 
 CHAT = "/v1/chat/completions"
 MESSAGES = [{"role": "user", "content": "hello"}]
@@ -67,10 +69,10 @@ class BrokenClient(UpstreamClient):
         pass
 
 
-def test_a_bug_is_an_anonymous_500_with_an_id(config: StaticConfig) -> None:
-    current = Current(BrokenClient, SystemClock(), config.runtime())
-    dataplane = Dataplane(current, max_request_bytes=1000)
-    with running(dataplane.app()) as url:
+def test_a_bug_is_an_anonymous_500_with_an_id(runtime: Runtime) -> None:
+    current = Current(BrokenClient, SystemClock(), runtime)
+    dataplane = Dataplane(current, authenticator(), max_request_bytes=1000)
+    with running(with_key(dataplane.app())) as url:
         body = {"model": "chat", "messages": MESSAGES}
         response = httpx2.post(url + CHAT, json=body, trust_env=False)
     assert response.status_code == 500

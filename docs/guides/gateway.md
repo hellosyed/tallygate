@@ -3,34 +3,25 @@
 The gateway takes requests in the OpenAI format and sends them to a provider. This guide runs it on your machine against the [fake provider](fake-provider.md), so it needs no account and costs nothing.
 
 !!! warning "Not ready for real traffic"
-    With a YAML file there is no authentication: anyone who can reach the port can spend your provider's money. That is why it listens on `127.0.0.1` by default. With the [control plane](#config-from-the-control-plane) it checks gateway keys. Limits, budgets, retries and fallbacks are not built yet either way.
-
-`just dev` does the first two steps at once. By hand, start the fake provider in one terminal:
+    The gateway checks keys, but limits, budgets, retries and fallbacks are not built yet.
 
 ```bash
-uv run tallygate fake-provider
+just dev
 ```
 
-Start the gateway in another. The fake provider is at a private address, which the gateway refuses unless you allow it:
+This starts the fake provider and a gateway on port 8080 in front of it, and prints a gateway key for this run. The gateway serves the routes in `examples/config/local.yaml`, made into a snapshot as if it had kept one from a control plane, so it needs no database. Put the key in `KEY` and send the gateway a request:
 
 ```bash
-TALLYGATE_DATAPLANE_CONFIG_FILE=examples/config/local.yaml \
-TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS=true \
-uv run tallygate dataplane
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer $KEY" \
+  -d '{"model": "chat-default", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
-Then send it a request:
-
-```bash
-curl http://127.0.0.1:8080/v1/chat/completions -d '{
-  "model": "chat-default",
-  "messages": [{"role": "user", "content": "Hello"}]
-}'
-```
+Stop both with Ctrl+C.
 
 ## Config from the control plane
 
-In production the gateway gets its config from the [control plane](admin-api.md) as signed snapshots ([ADR 0021](../adr/0021-config-snapshots.md)), instead of from a file:
+Otherwise the gateway gets its config from the [control plane](admin-api.md), as signed snapshots ([ADR 0021](../adr/0021-config-snapshots.md)). It never connects to the database itself:
 
 ```bash
 TALLYGATE_DATAPLANE_CONTROL_PLANE_URL=http://controlplane:8082 \
@@ -98,9 +89,9 @@ Each route can set four `timeouts`:
 
 ## Configuration
 
-The file holds the same [config documents](../reference/config-documents.md) that the control plane will manage later. `examples/config/local.yaml` is a complete one. The process itself takes a few [settings](../reference/settings.md) from the environment.
+The gateway serves the credentials, providers, deployments and routes that the [admin API](admin-api.md) holds. Their specs are the `spec` of the [config documents](../reference/config-documents.md), and `examples/config/local.yaml` has a complete set for the fake provider. The process itself takes a few [settings](../reference/settings.md) from the environment.
 
-To use a real provider, change the provider and add a credential that names an environment variable or a file:
+To use a real provider, create a credential that holds its API key and a provider that uses it. As documents, the provider looks like this; through the admin API, the credential takes the secret itself instead of `valueFrom`:
 
 ```yaml
 apiVersion: tallygate.dev/v1alpha1
