@@ -66,3 +66,4 @@ nav:
       - adr/0018-admin-authentication.md
       - adr/0019-roles-and-audit.md
       - adr/0020-admin-api-client.md
+      - adr/0021-config-snapshots.md
