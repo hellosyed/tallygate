@@ -22,7 +22,7 @@ from tallygate.config.types import UnreadableSecretError, read_secret
 if TYPE_CHECKING:
     from tallygate.config.types import SecretSource
 
-type Purpose = Literal["gateway key", "admin token", "session", "csrf"]
+type Purpose = Literal["gateway key", "admin token", "session", "csrf", "sign in"]
 type Kind = Literal["gateway key", "admin token"]
 
 PEPPER_BYTES: Final = 32

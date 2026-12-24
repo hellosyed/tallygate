@@ -109,7 +109,7 @@ curl -c cookies -H 'content-type: application/json' \
 - Requests that change something need the token in the `x-tallygate-csrf` header. `GET /admin/v1/auth/me` returns it again, for example after a page reload.
 - A session ends after 8 hours, after an hour without use, or with `POST /admin/v1/auth/logout`.
 - `POST /admin/v1/auth/password` with `currentPassword` and `newPassword` sets your own password, of at least 12 characters, and ends all your sessions. An admin sets someone else's with `PATCH /admin/v1/users/{id}`.
-- After 5 wrong passwords in a row, the account is locked for 15 minutes. The answer is the same for a wrong password, an unknown address and a locked account.
+- Accounts are never locked. After 5 wrong passwords for one email from one address, each next try from there waits, from 1 second doubling up to 15 minutes, and gets `429` with `Retry-After` until then. The right password from another address still works. Behind a proxy, set `TALLYGATE_CONTROLPLANE_TRUSTED_PROXIES` so the client's own address is used.
 
 The [settings reference](../reference/settings.md#control-plane) lists how to change these times.
 

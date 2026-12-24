@@ -33,8 +33,6 @@ class User(ApiModel):
     has_password: bool
     """Whether the user can sign in with a password."""
     disabled: bool
-    locked: bool
-    """Whether too many wrong passwords have locked the account for now."""
     version: int
     created_at: datetime
     updated_at: datetime
@@ -60,11 +58,10 @@ class UserChange(ApiModel):
     disabled: bool | None = None
     """Disabling a user also ends their sessions."""
     password: Password | None = None
-    """A new password. It ends the user's sessions and unlocks the account."""
+    """A new password. It ends the user's sessions."""
 
 
 def _user(row: records.User) -> User:
-    now = datetime.now(UTC)
     return User.model_validate(
         {
             "id": row.id,
@@ -73,7 +70,6 @@ def _user(row: records.User) -> User:
             "org_admin": row.is_org_admin,
             "has_password": row.password_hash is not None,
             "disabled": row.disabled_at is not None,
-            "locked": row.locked_until is not None and row.locked_until > now,
             "version": row.version,
             "created_at": row.created_at,
             "updated_at": row.updated_at,
@@ -149,11 +145,7 @@ async def update_user(
     if change.disabled is not None and change.disabled != (old.disabled_at is not None):
         changes["disabled_at"] = datetime.now(UTC) if change.disabled else None
     if change.password is not None:
-        changes |= {
-            "password_hash": await _hash(services, change.password),
-            "failed_logins": 0,
-            "locked_until": None,
-        }
+        changes["password_hash"] = await _hash(services, change.password)
     row = await access.scope.users.update(
         user_id, changes, expected_version=expected_version(if_match)
     )

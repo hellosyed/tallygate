@@ -5,10 +5,14 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 
-from pydantic import PositiveInt, SecretStr
+from pydantic import IPvAnyNetwork, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from tallygate.config.types import SecretSource
+from tallygate.store.repositories import Delays
+
+SIGN_IN_MEMORY = timedelta(days=1)
+"""How long wrong passwords are counted after the last one."""
 
 
 class ControlplaneSettings(BaseSettings):
@@ -33,10 +37,20 @@ class ControlplaneSettings(BaseSettings):
     """How long a session lasts at most."""
     session_idle_minutes: PositiveInt = 60
     """How long a session lasts without being used."""
-    lock_after: PositiveInt = 5
-    """Wrong passwords in a row that lock an account."""
-    lock_minutes: PositiveInt = 15
-    """How long a locked account stays locked."""
+    sign_in_free_attempts: PositiveInt = 5
+    """Wrong passwords for one email from one address before each try has to wait. Accounts
+    are never locked: the right password from another address still works."""
+    sign_in_first_wait_seconds: PositiveInt = 1
+    """The first wait. It doubles with each wrong password after that."""
+    sign_in_longest_wait_minutes: PositiveInt = 15
+    """The longest wait."""
+    sign_in_address_free_attempts: PositiveInt = 100
+    """Wrong passwords from one address, for any emails, before each try from it has to wait
+    too. Higher, because many people can share an address."""
+    trusted_proxies: list[IPvAnyNetwork] = []
+    """Proxies in front of the control plane, such as `10.0.0.0/8`. Only for a request from one
+    of these is `X-Forwarded-For` read to find the client's address. By default nobody is
+    trusted, and the address is the one the request came from."""
     key_rotation_hours: PositiveInt = 24
     """How long a rotated gateway key keeps working, unless the request says otherwise."""
     secure_cookies: bool = True
@@ -62,9 +76,13 @@ class ControlplaneSettings(BaseSettings):
     def session_idle(self) -> timedelta:
         return timedelta(minutes=self.session_idle_minutes)
 
-    @property
-    def lock_for(self) -> timedelta:
-        return timedelta(minutes=self.lock_minutes)
+    def sign_in_delays(self, free: int) -> Delays:
+        return Delays(
+            free=free,
+            first=timedelta(seconds=self.sign_in_first_wait_seconds),
+            longest=timedelta(minutes=self.sign_in_longest_wait_minutes),
+            forget_after=SIGN_IN_MEMORY,
+        )
 
     @property
     def key_rotation(self) -> timedelta:

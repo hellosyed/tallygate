@@ -7,17 +7,18 @@ caller: open one on the engine, then make a scope on its connection.
 
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import dataclass, fields
+from datetime import timedelta
 from typing import TYPE_CHECKING, ClassVar, Final
 
-from sqlalchemy import and_, case, delete, func, insert, or_, select, update
+from sqlalchemy import and_, case, delete, func, insert, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tallygate.store import records, schema
 from tallygate.store.guard import ORG_OPTION
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
-    from datetime import timedelta
     from uuid import UUID
 
     from sqlalchemy import Executable, Result, RowMapping
@@ -165,37 +166,12 @@ class Users(Repository[records.User]):
     def __init__(self, connection: AsyncConnection, org: UUID) -> None:
         super().__init__(connection, org, schema.users, records.User)
 
-    async def count_wrong_password(
-        self, user_id: UUID, *, lock_after: int, lock_for: timedelta
-    ) -> records.User:
-        """Count one wrong password, and lock the account at `lock_after` in a row.
-
-        The count goes up in SQL, so guesses sent at the same time are all counted.
-        """
-        table = schema.users
-        count = table.c.failed_logins + 1
-        statement = (
-            update(table)
-            .where(self._in_org(table), table.c.id == user_id)
-            .values(
-                failed_logins=count,
-                locked_until=case(
-                    (count >= lock_after, func.now() + lock_for), else_=table.c.locked_until
-                ),
-            )
-            .returning(table)
-        )
-        found = await self._rows(statement)
-        if not found:
-            raise NotFoundError(f"no users row {user_id}")
-        return records.User.from_row(found[0])
-
     async def signed_in(self, user_id: UUID, *, password_hash: str | None = None) -> None:
-        """Forget wrong passwords after a good one. Optionally store a newer hash."""
+        """After a good password: store a newer hash of it, if there is one."""
+        if password_hash is None:
+            return
         table = schema.users
-        values: dict[str, object] = {"failed_logins": 0, "locked_until": None}
-        if password_hash is not None:
-            values["password_hash"] = password_hash
+        values: dict[str, object] = {"password_hash": password_hash}
         statement = (
             update(table)
             .where(self._in_org(table), table.c.id == user_id)
@@ -461,6 +437,89 @@ class PolicyBindings(_Children[records.PolicyBinding]):
         return records.PolicyBinding.from_row(row)
 
 
+class SignInAttempts(_Scoped):
+    """Failed sign-ins by key: an HMAC of an email and address together, or of an address."""
+
+    async def reserve(self, key: bytes, delays: Delays) -> timedelta | None:
+        """Count one attempt before the password is checked. `None` if it may go ahead,
+        otherwise how long until the next one may, by the database's clock.
+
+        The count goes up in one statement that locks the row until the transaction ends, so
+        attempts sent at the same time wait for each other and are all counted.
+        """
+        table = schema.sign_in_attempts
+        # The time of the statement, not of the transaction: attempts can commit in another
+        # order than they began.
+        now = func.clock_timestamp()
+        new = {"org_id": self._org, "key_hmac": key, "failures": 0}
+        await self._execute(pg_insert(table).on_conflict_do_nothing(), [new])
+        counted = case(
+            (table.c.updated_at < now - delays.forget_after, 1), else_=table.c.failures + 1
+        )
+        statement = (
+            update(table)
+            .where(self._in_org(table), table.c.key_hmac == key, table.c.next_attempt_at <= now)
+            .values(failures=counted, next_attempt_at=now + delays.after(counted), updated_at=now)
+            .returning(table.c.failures)
+        )
+        if await self._rows(statement):
+            return None
+        waiting = select((table.c.next_attempt_at - now).label("wait")).where(
+            self._in_org(table), table.c.key_hmac == key
+        )
+        found = (await self._rows(waiting))[0]["wait"]
+        if not isinstance(found, timedelta):
+            raise TypeError("a wait is not a time span")
+        return found
+
+    async def forget(self, key: bytes) -> None:
+        """Clear the count after a good password."""
+        table = schema.sign_in_attempts
+        await self._execute(delete(table).where(self._in_org(table), table.c.key_hmac == key))
+
+    async def take_back(self, key: bytes) -> None:
+        """Uncount one attempt that turned out to be good."""
+        table = schema.sign_in_attempts
+        statement = (
+            update(table)
+            .where(self._in_org(table), table.c.key_hmac == key)
+            .values(failures=func.greatest(table.c.failures - 1, 0))
+        )
+        await self._execute(statement)
+
+    async def forget_old(self, delays: Delays) -> None:
+        """Delete counts that have not changed for `forget_after`."""
+        table = schema.sign_in_attempts
+        statement = delete(table).where(
+            self._in_org(table), table.c.updated_at < func.clock_timestamp() - delays.forget_after
+        )
+        await self._execute(statement)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Delays:
+    """How long a key waits after its failures: none for the first `free`, then `first`,
+    doubling each time up to `longest`."""
+
+    free: int
+    first: timedelta
+    longest: timedelta
+    forget_after: timedelta
+
+    def __post_init__(self) -> None:
+        if self.free < 1:
+            raise ValueError("allow at least one attempt without a wait")
+
+    def after(self, failures: ColumnElement[int]) -> ColumnElement[timedelta]:
+        doubled = func.make_interval(
+            0, 0, 0, 0, 0, 0, self.first.total_seconds() * func.power(2, failures - self.free - 1)
+        )
+        return case(
+            (failures <= self.free, literal(timedelta(0))),
+            else_=func.least(literal(self.longest), doubled),
+        )
+
+
 class Scopes(_Scoped):
     """What refers to a scope. A scope is not a foreign key, so nothing else stops a team,
     project or route from being deleted while a limit, budget or policy still applies to it."""
@@ -504,6 +563,7 @@ class OrgScope:
         self.org = org
         self.organization = Organizations(connection, org)
         self.users = Users(connection, org)
+        self.sign_in_attempts = SignInAttempts(connection, org)
         self.sessions = Sessions(connection, org)
         self.teams = Repository(connection, org, schema.teams, records.Team)
         self.memberships = Memberships(connection, org)

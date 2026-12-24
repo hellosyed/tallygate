@@ -30,7 +30,10 @@ The process that serves the admin API, started with `tallygate controlplane`.
 | `TALLYGATE_CONTROLPLANE_KEK_FILE` | string or nothing | `null` | A file with the key-encryption keys, newest first. Without it, they are read from `TALLYGATE_KEK`. |
 | `TALLYGATE_CONTROLPLANE_SESSION_HOURS` | integer, 1 or more | `8` | How long a session lasts at most. |
 | `TALLYGATE_CONTROLPLANE_SESSION_IDLE_MINUTES` | integer, 1 or more | `60` | How long a session lasts without being used. |
-| `TALLYGATE_CONTROLPLANE_LOCK_AFTER` | integer, 1 or more | `5` | Wrong passwords in a row that lock an account. |
-| `TALLYGATE_CONTROLPLANE_LOCK_MINUTES` | integer, 1 or more | `15` | How long a locked account stays locked. |
+| `TALLYGATE_CONTROLPLANE_SIGN_IN_FREE_ATTEMPTS` | integer, 1 or more | `5` | Wrong passwords for one email from one address before each try has to wait. Accounts are never locked: the right password from another address still works. |
+| `TALLYGATE_CONTROLPLANE_SIGN_IN_FIRST_WAIT_SECONDS` | integer, 1 or more | `1` | The first wait. It doubles with each wrong password after that. |
+| `TALLYGATE_CONTROLPLANE_SIGN_IN_LONGEST_WAIT_MINUTES` | integer, 1 or more | `15` | The longest wait. |
+| `TALLYGATE_CONTROLPLANE_SIGN_IN_ADDRESS_FREE_ATTEMPTS` | integer, 1 or more | `100` | Wrong passwords from one address, for any emails, before each try from it has to wait too. Higher, because many people can share an address. |
+| `TALLYGATE_CONTROLPLANE_TRUSTED_PROXIES` | array | `[]` | Proxies in front of the control plane, such as `10.0.0.0/8`. Only for a request from one of these is `X-Forwarded-For` read to find the client's address. By default nobody is trusted, and the address is the one the request came from. |
 | `TALLYGATE_CONTROLPLANE_KEY_ROTATION_HOURS` | integer, 1 or more | `24` | How long a rotated gateway key keeps working, unless the request says otherwise. |
 | `TALLYGATE_CONTROLPLANE_SECURE_COOKIES` | boolean | `true` | Send the session cookie over HTTPS only. Turn off only for a local test without TLS. |

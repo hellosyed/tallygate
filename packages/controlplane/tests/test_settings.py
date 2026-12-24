@@ -23,7 +23,10 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         timedelta(hours=8),
         timedelta(hours=1),
     )
-    assert (settings.lock_after, settings.lock_for) == (5, timedelta(minutes=15))
+    assert (settings.sign_in_free_attempts, settings.sign_in_address_free_attempts) == (5, 100)
+    delays = settings.sign_in_delays(5)
+    assert (delays.first, delays.longest) == (timedelta(seconds=1), timedelta(minutes=15))
+    assert settings.trusted_proxies == []
     assert settings.key_rotation == timedelta(hours=24)
     assert settings.port == 8081
     assert "tallygate" not in repr(settings.database_url)

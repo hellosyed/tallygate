@@ -15,8 +15,9 @@ from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address, ip_network
 from typing import TYPE_CHECKING, Final
 
+import anyio
 import pytest
-from sqlalchemy import Insert, event, select, text, true
+from sqlalchemy import Insert, delete, event, func, select, text, true, update
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import BinaryExpression, BindParameter, ClauseElement, ColumnClause
 
@@ -60,6 +61,7 @@ REPOSITORY_CLASSES = (
     repositories.ApiKeys,
     repositories.Controls,
     repositories.Scopes,
+    repositories.SignInAttempts,
     repositories.Sessions,
     repositories.Organizations,
     repositories.Memberships,
@@ -564,6 +566,7 @@ async def test_lookups_before_the_organisation_is_known(
     async with store.connect() as connection:
         assert await lookups.session_by_id(connection, session.id) == (theirs.id, session)
         assert await lookups.session_by_id(connection, new_id()) is None
+        assert await lookups.the_organization(connection) == min(ours.id, theirs.id)
     used = {sent.lookup for sent in SENT if sent.lookup is not None}
     assert used == guard.LOOKUPS
 
@@ -578,29 +581,128 @@ def a_session(user_id: uuid.UUID, *, hours: int = 8) -> records.Session:
     )
 
 
-async def test_wrong_passwords_lock_an_account(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+DELAYS = repositories.Delays(
+    free=2,
+    first=timedelta(seconds=10),
+    longest=timedelta(seconds=25),
+    forget_after=timedelta(days=1),
+)
+
+
+async def test_failed_sign_ins_wait_longer_and_longer(
+    store: AsyncEngine, orgs: tuple[Org, Org]
+) -> None:
     ours, theirs = orgs
-    lock_for = timedelta(minutes=15)
+    key, other = secrets.token_bytes(32), secrets.token_bytes(32)
+    table = schema.sign_in_attempts
     async with store.begin() as connection:
-        users = OrgScope(connection, ours.id).users
-        for count in (1, 2):
-            user = await users.count_wrong_password(ours.user.id, lock_after=3, lock_for=lock_for)
-            assert (user.failed_logins, user.locked_until) == (count, None)
-        user = await users.count_wrong_password(ours.user.id, lock_after=3, lock_for=lock_for)
-        assert user.failed_logins == 3
-        assert user.locked_until is not None
-        assert user.locked_until > datetime.now(UTC) + timedelta(minutes=14)
-        with pytest.raises(NotFoundError):
-            await users.count_wrong_password(theirs.user.id, lock_after=3, lock_for=lock_for)
+        attempts = OrgScope(connection, ours.id).sign_in_attempts
+
+        async def wait_after_next() -> timedelta:
+            assert await attempts.reserve(key, DELAYS) is None
+            statement = select(table.c.next_attempt_at - func.clock_timestamp()).where(
+                table.c.org_id == ours.id, table.c.key_hmac == key
+            )
+            rows = await connection.execute(
+                statement, execution_options={guard.ORG_OPTION: ours.id}
+            )
+            waited = timedelta(seconds=round(rows.scalar_one().total_seconds()))
+            # Let the next attempt go ahead at once, as if the wait had passed.
+            await connection.execute(
+                update(table)
+                .where(table.c.org_id == ours.id, table.c.key_hmac == key)
+                .values(next_attempt_at=func.now()),
+                execution_options={guard.ORG_OPTION: ours.id},
+            )
+            return waited
+
+        waits = [await wait_after_next() for _ in range(5)]
+        assert waits == [timedelta(seconds=n) for n in (0, 0, 10, 20, 25)]
+
+        # A key that must wait is refused, and not counted.
+        assert await attempts.reserve(other, DELAYS) is None
+        assert await attempts.reserve(other, DELAYS) is None
+        assert await attempts.reserve(other, DELAYS) is None
+        wait = await attempts.reserve(other, DELAYS)
+        assert wait is not None
+        assert timedelta(seconds=9) < wait <= timedelta(seconds=10)
+        counted = select(table.c.failures).where(
+            table.c.org_id == ours.id, table.c.key_hmac == other
+        )
+        rows = await connection.execute(counted, execution_options={guard.ORG_OPTION: ours.id})
+        assert rows.scalar_one() == 3
+
+        await attempts.take_back(other)
+        rows = await connection.execute(counted, execution_options={guard.ORG_OPTION: ours.id})
+        assert rows.scalar_one() == 2
+        await attempts.forget(other)
+        assert await attempts.reserve(other, DELAYS) is None
+
+        # Another organisation's counts are its own.
+        assert await OrgScope(connection, theirs.id).sign_in_attempts.reserve(key, DELAYS) is None
+
+        await connection.execute(
+            update(table)
+            .where(table.c.org_id == ours.id)
+            .values(updated_at=func.now() - timedelta(days=2)),
+            execution_options={guard.ORG_OPTION: ours.id},
+        )
+        await attempts.forget_old(DELAYS)
+        left = select(func.count()).select_from(table).where(table.c.org_id == ours.id)
+        rows = await connection.execute(left, execution_options={guard.ORG_OPTION: ours.id})
+        assert rows.scalar_one() == 0
 
         newer = secrets.token_hex(8)
+        users = OrgScope(connection, ours.id).users
         await users.signed_in(ours.user.id, password_hash=newer)
         after = await users.get(ours.user.id)
         assert after is not None
-        assert (after.failed_logins, after.locked_until, after.password_hash) == (0, None, newer)
+        assert after.password_hash == newer
         await users.signed_in(ours.user.id)
         with pytest.raises(NotFoundError):
-            await users.signed_in(theirs.user.id)
+            await users.signed_in(theirs.user.id, password_hash=newer)
+
+
+async def test_attempts_at_the_same_time_are_all_counted(
+    store: AsyncEngine, orgs: tuple[Org, Org]
+) -> None:
+    ours, _ = orgs
+    key = secrets.token_bytes(32)
+    delays = repositories.Delays(
+        free=3,
+        first=timedelta(minutes=1),
+        longest=timedelta(minutes=5),
+        forget_after=timedelta(days=1),
+    )
+
+    async def attempt() -> bool:
+        async with store.begin() as connection:
+            allowed = await OrgScope(connection, ours.id).sign_in_attempts.reserve(key, delays)
+            # Hold the row as a password check would.
+            await anyio.sleep(0.05)
+            return allowed is None
+
+    results: list[bool] = []
+
+    async def run() -> None:
+        results.append(await attempt())
+
+    async with anyio.create_task_group() as group:
+        for _ in range(10):
+            group.start_soon(run)
+    # Three go ahead without waiting, the fourth sets a wait, and the other six are refused.
+    assert results.count(True) == 4
+    async with store.begin() as connection:
+        table = schema.sign_in_attempts
+        rows = await connection.execute(
+            select(table.c.failures).where(table.c.org_id == ours.id, table.c.key_hmac == key),
+            execution_options={guard.ORG_OPTION: ours.id},
+        )
+        assert rows.scalar_one() == 4
+        await connection.execute(
+            delete(table).where(table.c.org_id == ours.id),
+            execution_options={guard.ORG_OPTION: ours.id},
+        )
 
 
 async def test_sessions_end(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
 from typing import Annotated, Literal
@@ -16,6 +18,7 @@ from pydantic import Field, SecretStr
 
 from tallygate.config import tokens
 from tallygate.controlplane import audit
+from tallygate.controlplane.addresses import client_address
 from tallygate.controlplane.context import (
     SESSION_COOKIE,
     Caller,
@@ -96,42 +99,100 @@ def _me(caller: Principal, name: str, email: str | None, csrf: str | None) -> Me
     )
 
 
-async def _count_failure(
+@dataclass(frozen=True)
+class Attempt:
+    """One try at a password, counted before it is checked (ADR 0018)."""
+
+    pair: bytes
+    """The key of the email and the address together."""
+    address: bytes
+    """The key of the address alone."""
+
+
+async def _start_attempt(scope: OrgScope, found: Services, request: Request, email: str) -> Attempt:
+    """Count a try, or refuse it with 429 if the email and address, or the address, must wait.
+
+    A refusal undoes the request's changes, so a refused try is not counted. Emails the
+    organisation does not know are counted the same way, so the answer says nothing about
+    which exist.
+    """
+    settings = found.settings
+    address = client_address(request, settings.trusted_proxies)
+    where = "unknown" if address is None else address.compressed
+    attempt = Attempt(
+        pair=found.pepper.digest("sign in", f"email {email}\naddress {where}"),
+        address=found.pepper.digest("sign in", f"address {where}"),
+    )
+    attempts = scope.sign_in_attempts
+    await attempts.forget_old(settings.sign_in_delays(settings.sign_in_free_attempts))
+    waits = [
+        await attempts.reserve(
+            attempt.address, settings.sign_in_delays(settings.sign_in_address_free_attempts)
+        ),
+        await attempts.reserve(
+            attempt.pair, settings.sign_in_delays(settings.sign_in_free_attempts)
+        ),
+    ]
+    longest = max((wait for wait in waits if wait is not None), default=None)
+    if longest is not None:
+        seconds = max(1, math.ceil(longest.total_seconds()))
+        raise ApiError(
+            429,
+            "too_many_attempts",
+            "too many wrong passwords: wait, then try again",
+            headers={"retry-after": str(seconds)},
+        )
+    return attempt
+
+
+async def _good_password(scope: OrgScope, attempt: Attempt) -> None:
+    await scope.sign_in_attempts.forget(attempt.pair)
+    await scope.sign_in_attempts.take_back(attempt.address)
+
+
+async def _wrong_password(
     scope: OrgScope, found: Services, request: Request, user: records.User
 ) -> None:
-    settings = found.settings
-    counted = await scope.users.count_wrong_password(
-        user.id, lock_after=settings.lock_after, lock_for=settings.lock_for
-    )
     log = audit.Audit(scope, found.ids, request)
     await log.record(("system", None), "sign in failed", ("user", user.id))
-    if counted.failed_logins == settings.lock_after:
-        await log.record(("system", None), "lock", ("user", user.id))
 
 
 @router.post(
     "/login",
     dependencies=[params.Depends(Anyone())],
-    responses={401: {"description": "Wrong email address or password"}},
+    responses={
+        401: {"description": "Wrong email address or password"},
+        429: {"description": "Too many wrong passwords: wait for `Retry-After` seconds"},
+    },
 )
 async def sign_in(
     body: SignIn, request: Request, opened: Connection, found: ServicesDep
 ) -> Response:
-    """Start a session. The cookie is set, and the CSRF token is in the answer."""
+    """Start a session. The cookie is set, and the CSRF token is in the answer.
+
+    Wrong passwords for one email from one address make each next try wait longer, as do
+    many from one address. The account is never locked.
+    """
     passwords, password = found.passwords, body.password.get_secret_value()
-    row = await lookups.user_by_email(opened, body.email.strip().lower())
+    email = body.email.strip().lower()
+    org = await lookups.the_organization(opened)
+    row = await lookups.user_by_email(opened, email)
+    if org is None:
+        # Nothing to sign in to yet, so nothing to count. It still costs one check.
+        await anyio.to_thread.run_sync(_password_matches, passwords, None, password)
+        return _failed()
+    scope, now = OrgScope(opened, org), datetime.now(UTC)
+    attempt = await _start_attempt(scope, found, request, email)
     stored = None if row is None else row[1].password_hash
     matches = await anyio.to_thread.run_sync(_password_matches, passwords, stored, password)
     if row is None:
         return _failed()
-    org, user = row
-    scope, now = OrgScope(opened, org), datetime.now(UTC)
-    if user.disabled_at is not None:
-        return _failed()
-    if user.locked_until is not None and user.locked_until > now:
-        return _failed()
+    user = row[1]
     if not matches:
-        await _count_failure(scope, found, request, user)
+        await _wrong_password(scope, found, request, user)
+        return _failed()
+    await _good_password(scope, attempt)
+    if user.disabled_at is not None:
         return _failed()
 
     newer = None
@@ -193,14 +254,17 @@ async def sign_out(
     "/password",
     status_code=204,
     dependencies=[params.Depends(Myself())],
-    responses={403: {"description": "The current password is wrong"}},
+    responses={
+        403: {"description": "The current password is wrong"},
+        429: {"description": "Too many wrong passwords: wait for `Retry-After` seconds"},
+    },
 )
 async def change_password(
     body: PasswordChange, caller: Caller, request: Request, opened: Connection, found: ServicesDep
 ) -> Response:
     """Set your own password. Every one of your sessions ends, this one too: sign in again.
 
-    A wrong current password counts towards locking the account, as at sign-in.
+    A wrong current password makes the next try wait, as at sign-in.
     """
     if caller.actor_type != "user":
         raise ApiError(400, "not_a_user", "admin tokens have no password")
@@ -208,16 +272,16 @@ async def change_password(
     user = await scope.users.get(caller.actor_id)
     if user is None:
         raise ApiError(404, "not_found", "no such user")
-    if user.locked_until is not None and user.locked_until > datetime.now(UTC):
-        # As at sign-in: a session must not be a way round the lockout.
-        return error_response(403, "wrong_password", "the current password is wrong")
+    # Counted as at sign-in, so that a session is no way round the waits.
+    attempt = await _start_attempt(scope, found, request, user.email)
     passwords = found.passwords
     current = body.current_password.get_secret_value()
     if not await anyio.to_thread.run_sync(
         _password_matches, passwords, user.password_hash, current
     ):
-        await _count_failure(scope, found, request, user)
+        await _wrong_password(scope, found, request, user)
         return error_response(403, "wrong_password", "the current password is wrong")
+    await _good_password(scope, attempt)
     newer = await anyio.to_thread.run_sync(passwords.hash, body.new_password.get_secret_value())
     await scope.users.signed_in(user.id, password_hash=newer)
     await scope.sessions.end_all(user.id)

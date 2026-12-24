@@ -3,21 +3,26 @@
 from __future__ import annotations
 
 import secrets
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+import httpx2
 import pytest
 from argon2 import PasswordHasher
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from tallygate.config import tokens
+from tallygate.controlplane.app import create_app
 from tallygate.controlplane.context import CSRF_HEADER, SESSION_COOKIE
 from tallygate.store import schema
 from tallygate.store.guard import ORG_OPTION
 from tallygate.store.repositories import OrgScope
 
+from .conftest import BASE_URL, settings
+
 if TYPE_CHECKING:
-    import httpx2
+    from fastapi import FastAPI
     from sqlalchemy.ext.asyncio import AsyncConnection
 
     from tallygate.controlplane.context import Services
@@ -98,31 +103,134 @@ async def test_every_failure_looks_the_same(
     assert "set-cookie" not in answer.headers
 
 
-async def test_wrong_passwords_lock_the_account(
-    client: httpx2.AsyncClient, world: World, connection: AsyncConnection
-) -> None:
-    wrong = secrets.token_urlsafe(16)
-    for _ in range(5):
-        assert (await sign_in(client, world.admin.email, wrong)).status_code == 401
-    # Locked: even the right password is refused, and nothing more is counted.
-    assert (await sign_in(client, world.admin.email, world.password)).status_code == 401
-    scope = OrgScope(connection, world.org.id)
-    locked = await scope.users.get(world.admin.id)
-    assert locked is not None
-    assert locked.failed_logins == 5
-    assert locked.locked_until is not None
-    assert await audit_actions(connection, world) == ["sign in failed"] * 5 + ["lock"]
+async def waits(connection: AsyncConnection, world: World) -> list[tuple[int, float]]:
+    """The failures and seconds to wait of every count, longest wait first."""
+    table = schema.sign_in_attempts
+    statement = select(
+        table.c.failures,
+        func.extract("epoch", table.c.next_attempt_at - func.clock_timestamp()),
+    ).where(table.c.org_id == world.org.id)
+    rows = await connection.execute(statement, execution_options={ORG_OPTION: world.org.id})
+    return sorted(((n, round(float(w))) for n, w in rows), key=lambda r: -r[1])
 
+
+async def wait_over(connection: AsyncConnection, world: World) -> None:
+    """As if every wait had passed."""
     await connection.execute(
-        update(schema.users)
-        .where(schema.users.c.org_id == world.org.id, schema.users.c.id == world.admin.id)
-        .values(locked_until=datetime.now(UTC) - timedelta(seconds=1)),
+        update(schema.sign_in_attempts)
+        .where(schema.sign_in_attempts.c.org_id == world.org.id)
+        .values(next_attempt_at=func.now()),
         execution_options={ORG_OPTION: world.org.id},
     )
-    assert (await sign_in(client, world.admin.email, world.password)).status_code == 200
-    unlocked = await scope.users.get(world.admin.id)
-    assert unlocked is not None
-    assert (unlocked.failed_logins, unlocked.locked_until) == (0, None)
+
+
+@pytest.mark.parametrize("known", [True, False])
+async def test_wrong_passwords_wait_longer_and_longer(
+    client: httpx2.AsyncClient, world: World, connection: AsyncConnection, known: bool
+) -> None:
+    """The same for an email the organisation has and one it does not."""
+    email = world.admin.email if known else "nobody@acme.example"
+    wrong = secrets.token_urlsafe(16)
+    for _ in range(5):
+        assert (await sign_in(client, email, wrong)).status_code == 401
+    assert (await waits(connection, world))[0] == (5, 0)
+    assert (await sign_in(client, email, wrong)).status_code == 401
+    assert (await waits(connection, world))[0] == (6, 1)
+
+    # Even the right password waits, and a refused try is not counted.
+    refused = await sign_in(client, email, world.password)
+    assert refused.status_code == 429
+    assert refused.headers["retry-after"] == "1"
+    assert refused.json() == {
+        "error": {
+            "type": "too_many_attempts",
+            "message": "too many wrong passwords: wait, then try again",
+        }
+    }
+    assert (await waits(connection, world))[0] == (6, 1)
+
+    for failures, wait in ((7, 2), (8, 4), (9, 8)):
+        await wait_over(connection, world)
+        assert (await sign_in(client, email, wrong)).status_code == 401
+        assert (await waits(connection, world))[0] == (failures, wait)
+
+    await wait_over(connection, world)
+    if known:
+        assert (await sign_in(client, email, world.password)).status_code == 200
+        # The email and address start over. The address alone keeps its failures.
+        assert await waits(connection, world) == [(9, 0)]
+        assert await audit_actions(connection, world) == ["sign in failed"] * 9 + ["sign in"]
+    else:
+        assert (await sign_in(client, email, world.password)).status_code == 401
+        assert await audit_actions(connection, world) == []
+
+
+async def test_failures_from_one_address_do_not_hold_up_another(
+    app: FastAPI, client: httpx2.AsyncClient, world: World
+) -> None:
+    wrong = secrets.token_urlsafe(16)
+    for _ in range(6):
+        await sign_in(client, world.admin.email, wrong)
+    assert (await sign_in(client, world.admin.email, world.password)).status_code == 429
+    elsewhere = httpx2.ASGITransport(app=app, client=("192.0.2.7", 4321))
+    async with httpx2.AsyncClient(transport=elsewhere, base_url=BASE_URL) as other:
+        assert (await sign_in(other, world.admin.email, world.password)).status_code == 200
+
+
+async def test_many_emails_from_one_address_wait_too(
+    services: Services, world: World, connection: AsyncConnection
+) -> None:
+    few = replace(services, settings=settings(sign_in_address_free_attempts=3))
+    transport = httpx2.ASGITransport(app=create_app(few))
+    async with httpx2.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        for n in range(4):
+            answer = await sign_in(client, f"guess{n}@acme.example", "wrong")
+            assert answer.status_code == 401
+        assert (await sign_in(client, world.admin.email, world.password)).status_code == 429
+
+
+async def test_a_proxy_is_trusted_only_when_configured(
+    services: Services, world: World, connection: AsyncConnection
+) -> None:
+    trusting = replace(services, settings=settings(trusted_proxies=["127.0.0.0/8"]))
+    transport = httpx2.ASGITransport(app=create_app(trusting))
+    wrong = secrets.token_urlsafe(16)
+    async with httpx2.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        guesser = {"x-forwarded-for": "198.51.100.9"}
+        for _ in range(6):
+            await client.post(
+                LOGIN, headers=guesser, json={"email": world.admin.email, "password": wrong}
+            )
+        refused = await client.post(
+            LOGIN, headers=guesser, json={"email": world.admin.email, "password": world.password}
+        )
+        assert refused.status_code == 429
+        # Behind the same proxy, another client is someone else.
+        other = {"x-forwarded-for": "203.0.113.4"}
+        answer = await client.post(
+            LOGIN, headers=other, json={"email": world.admin.email, "password": world.password}
+        )
+        assert answer.status_code == 200
+    events = await OrgScope(connection, world.org.id).audit_log.list()
+    assert {str(event.ip) for event in events} == {"198.51.100.9", "203.0.113.4"}
+
+
+async def test_a_forwarded_address_is_ignored_by_default(
+    client: httpx2.AsyncClient, world: World
+) -> None:
+    wrong = secrets.token_urlsafe(16)
+    for n in range(6):
+        await client.post(
+            LOGIN,
+            headers={"x-forwarded-for": f"198.51.100.{n}"},
+            json={"email": world.admin.email, "password": wrong},
+        )
+    answer = await client.post(
+        LOGIN,
+        headers={"x-forwarded-for": "203.0.113.4"},
+        json={"email": world.admin.email, "password": world.password},
+    )
+    assert answer.status_code == 429
 
 
 async def test_a_good_password_resets_the_count(
@@ -239,13 +347,13 @@ async def test_changing_your_own_password(
     assert (token.status_code, token.json()["error"]["type"]) == (400, "not_a_user")
 
 
-async def test_changing_a_password_respects_the_lockout(
+async def test_changing_a_password_waits_like_signing_in(
     client: httpx2.AsyncClient, world: World, services: Services
 ) -> None:
     signed_in = await sign_in(client, world.admin.email, world.password)
     csrf = {CSRF_HEADER: signed_in.json()["csrfToken"]}
     new = secrets.token_urlsafe(16)
-    for _ in range(services.settings.lock_after):
+    for _ in range(services.settings.sign_in_free_attempts + 1):
         wrong = await client.post(
             CHANGE_PASSWORD, headers=csrf, json={"currentPassword": "not it", "newPassword": new}
         )
@@ -253,8 +361,9 @@ async def test_changing_a_password_respects_the_lockout(
     right = await client.post(
         CHANGE_PASSWORD, headers=csrf, json={"currentPassword": world.password, "newPassword": new}
     )
-    assert right.status_code == 403
-    assert (await sign_in(client, world.admin.email, world.password)).status_code == 401
+    assert right.status_code == 429
+    # A session is no way round the wait: signing in from here waits too.
+    assert (await sign_in(client, world.admin.email, world.password)).status_code == 429
 
 
 async def test_admin_tokens(client: httpx2.AsyncClient, world: World, seed: Seed) -> None:

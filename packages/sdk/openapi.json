@@ -11,7 +11,7 @@
           "auth"
         ],
         "summary": "Sign In",
-        "description": "Start a session. The cookie is set, and the CSRF token is in the answer.",
+        "description": "Start a session. The cookie is set, and the CSRF token is in the answer.\n\nWrong passwords for one email from one address make each next try wait longer, as do\nmany from one address. The account is never locked.",
         "operationId": "sign_in",
         "requestBody": {
           "content": {
@@ -44,6 +44,9 @@
           },
           "401": {
             "description": "Wrong email address or password"
+          },
+          "429": {
+            "description": "Too many wrong passwords: wait for `Retry-After` seconds"
           }
         }
       }
@@ -79,7 +82,7 @@
           "auth"
         ],
         "summary": "Change Password",
-        "description": "Set your own password. Every one of your sessions ends, this one too: sign in again.\n\nA wrong current password counts towards locking the account, as at sign-in.",
+        "description": "Set your own password. Every one of your sessions ends, this one too: sign in again.\n\nA wrong current password makes the next try wait, as at sign-in.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
@@ -107,6 +110,9 @@
           },
           "403": {
             "description": "The current password is wrong"
+          },
+          "429": {
+            "description": "Too many wrong passwords: wait for `Retry-After` seconds"
           }
         }
       }
@@ -6869,11 +6875,6 @@
             "type": "boolean",
             "title": "Disabled"
           },
-          "locked": {
-            "type": "boolean",
-            "title": "Locked",
-            "description": "Whether too many wrong passwords have locked the account for now."
-          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -6898,7 +6899,6 @@
           "orgAdmin",
           "hasPassword",
           "disabled",
-          "locked",
           "version",
           "createdAt",
           "updatedAt"
@@ -6957,7 +6957,7 @@
               }
             ],
             "title": "Password",
-            "description": "A new password. It ends the user's sessions and unlocks the account."
+            "description": "A new password. It ends the user's sessions."
           }
         },
         "additionalProperties": false,

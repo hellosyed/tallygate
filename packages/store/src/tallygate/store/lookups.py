@@ -6,6 +6,7 @@ only read, and only by a value that is unique in the whole installation.
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -25,6 +26,23 @@ async def _one(
 ) -> RowMapping | None:
     result = await connection.execute(statement, execution_options={LOOKUP_OPTION: lookup})
     return result.mappings().one_or_none()
+
+
+async def the_organization(connection: AsyncConnection) -> UUID | None:
+    """The installation's one organisation, if it has been created.
+
+    Signing in counts failures in the organisation even for an email it does not know.
+    """
+    table = schema.organizations
+    # The database allows one; tests that make two get the first.
+    statement = select(table.c.id).where(table.c.singleton.is_(True)).order_by(table.c.id).limit(1)
+    row = await _one(connection, statement, "the organization")
+    if row is None:
+        return None
+    found = row["id"]
+    if not isinstance(found, uuid.UUID):
+        raise TypeError("an organisation id is not a UUID")
+    return found
 
 
 async def user_by_email(
