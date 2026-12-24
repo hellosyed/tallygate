@@ -49,6 +49,7 @@ async with AdminClient("https://tallygate.example.com", token) as admin:
 - It signs in with an [admin token](#admin-tokens).
 - `every()` goes through every page of a list.
 - Methods that change a resource take `if_match=resource.version`.
+- `PUT` replaces the whole spec. To change one field, send the spec you read with that field changed: `TeamChange(spec=team.spec.model_copy(update={"display_name": "Search"}))`.
 - An answer that is not a success raises `AdminApiError`, with `status`, `type` and `message`.
 
 The client is generated from this API's own description ([ADR 0020](../adr/0020-admin-api-client.md)), so it has the same fields and operations as the version it comes with.

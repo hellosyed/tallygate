@@ -58,10 +58,13 @@ class Transport:
     ) -> Answer | None:
         headers = {} if if_match is None else {"if-match": f'"{if_match}"'}
         params = {name: str(value) for name, value in (query or {}).items() if value is not None}
-        # Only what the caller set, so that a change leaves everything else as it is.
+        # Only what the caller set. A PATCH leaves the rest as it is; a PUT replaces the spec,
+        # so what is not set goes back to its default.
         sent = None if body is None else body.model_dump(mode="json", exclude_unset=True)
         response = await self._http.request(method, path, json=sent, params=params, headers=headers)
-        if response.is_error:
+        # Anything but 2xx, redirects too: the client does not follow them, and a delete
+        # answered with a 308 has not happened.
+        if not response.is_success:
             raise AdminApiError.from_answer(response.status_code, response.content)
         if answer is None:
             return None
