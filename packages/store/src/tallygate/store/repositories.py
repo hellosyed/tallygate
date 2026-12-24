@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import fields
 from typing import TYPE_CHECKING, ClassVar, Final
 
-from sqlalchemy import case, delete, func, insert, select, update
+from sqlalchemy import and_, case, delete, func, insert, or_, select, update
 
 from tallygate.store import records, schema
 from tallygate.store.guard import ORG_OPTION
@@ -380,6 +380,37 @@ class Memberships(_Scoped):
             raise NotFoundError("no such membership")
 
 
+class Controls[Control: records.Record](Repository[Control]):
+    """Rate limits or budgets: rows with a scope (ADR 0019)."""
+
+    async def of_teams(
+        self, team_ids: Collection[UUID], *, after: UUID | None = None, limit: int = 100
+    ) -> list[Control]:
+        """A page of those whose scope is one of these teams, or a project or key of theirs."""
+        table, projects, keys = self._table, schema.projects, schema.api_keys
+        teams = list(team_ids)
+        owned_projects = select(projects.c.id).where(
+            self._in_org(projects), projects.c.team_id.in_(teams)
+        )
+        owned_keys = select(keys.c.id).where(
+            self._in_org(keys), keys.c.project_id.in_(owned_projects)
+        )
+        statement = (
+            select(table)
+            .where(
+                *self._page(table, after, limit),
+                or_(
+                    and_(table.c.scope_type == "team", table.c.scope_id.in_(teams)),
+                    and_(table.c.scope_type == "project", table.c.scope_id.in_(owned_projects)),
+                    and_(table.c.scope_type == "key", table.c.scope_id.in_(owned_keys)),
+                ),
+            )
+            .order_by(table.c.id)
+            .limit(limit)
+        )
+        return [self._record.from_row(row) for row in await self._rows(statement)]
+
+
 class _Children[Child: records.Record](_Scoped):
     """Rows that only exist as a list inside a parent, and are replaced as a whole."""
 
@@ -430,6 +461,26 @@ class PolicyBindings(_Children[records.PolicyBinding]):
         return records.PolicyBinding.from_row(row)
 
 
+class Scopes(_Scoped):
+    """What refers to a scope. A scope is not a foreign key, so nothing else stops a team,
+    project or route from being deleted while a limit, budget or policy still applies to it."""
+
+    async def in_use(self, scope_type: str, scope_id: UUID) -> bool:
+        for table in (schema.rate_limits, schema.budgets, schema.policy_bindings):
+            statement = (
+                select(table.c.scope_id)
+                .where(
+                    self._in_org(table),
+                    table.c.scope_type == scope_type,
+                    table.c.scope_id == scope_id,
+                )
+                .limit(1)
+            )
+            if await self._rows(statement):
+                return True
+        return False
+
+
 class AuditLog(_Scoped):
     """Insert-only, here and in the database."""
 
@@ -466,6 +517,7 @@ class OrgScope:
         self.route_targets = RouteTargets(connection, org)
         self.policies = Repository(connection, org, schema.policies, records.Policy)
         self.policy_bindings = PolicyBindings(connection, org)
-        self.rate_limits = Repository(connection, org, schema.rate_limits, records.RateLimit)
-        self.budgets = Repository(connection, org, schema.budgets, records.Budget)
+        self.rate_limits = Controls(connection, org, schema.rate_limits, records.RateLimit)
+        self.budgets = Controls(connection, org, schema.budgets, records.Budget)
+        self.scopes = Scopes(connection, org)
         self.audit_log = AuditLog(connection, org)

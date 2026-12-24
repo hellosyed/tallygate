@@ -24,6 +24,22 @@ A person is an organisation admin, or has one role in each team they belong to. 
 - Credentials, admin tokens, the list of users, the organisation's settings and the audit log are for organisation admins only. Anyone can read their own user through `GET /auth/me`.
 - A team's limits and budgets cannot yet be kept within the organisation's. That check comes with budget enforcement.
 
+### Scopes
+
+A rate limit, budget or policy binding applies to a scope: the organisation, a team, a project, a gateway key or a route. Its owner is the team whose roles decide who manages it:
+
+| Scope | Owner |
+| --- | --- |
+| A team | The team |
+| A project | The project's team |
+| A key | The team of the key's project |
+| The organisation, or a route | No team: organisation admins only |
+
+- Changing a limit or budget to another scope needs the right role for both the old and the new one.
+- A scope is not a foreign key, because it can point at one of several tables. So a team, project or route that something applies to cannot be deleted: the answer is `409`, and the limit, budget or binding has to go first. Keys are revoked, never deleted.
+- Someone who is not an organisation admin gets the same `404` for a name that does not exist as for one in a team they cannot see.
+- Rotation makes a new key with a new id. So that rotating a key does not lift its limits, a limit or budget on a key also applies to the keys rotated from it, through `rotatedFromId`. The data plane applies this when it loads keys.
+
 ### How it is enforced
 
 - Every endpoint declares one rule: what it does (`read` or `write`) to which kind of resource, and how to find the team that owns it.

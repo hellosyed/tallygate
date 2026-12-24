@@ -33,3 +33,8 @@ def paged[Row, Item: BaseModel](
     cursor of the next page."""
     more = len(rows) == limit
     return [item(row) for row in rows], row_id(rows[-1]) if more else None
+
+
+def next_cursor[Row](rows: Sequence[Row], limit: int, row_id: Callable[[Row], UUID]) -> UUID | None:
+    """The cursor of the page after `rows`, which holds at most `limit` of them in id order."""
+    return row_id(rows[-1]) if len(rows) == limit else None
