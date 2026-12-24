@@ -193,11 +193,17 @@ async def delete_route(
     """Only a route without limits, budgets or policies that apply to it can be deleted."""
     old = await found(access.scope.routes, route_id)
     before = await route_of(access.scope, old)
-    await refuse_if_in_use(access.scope, "route", route_id)
-    if await access.scope.rate_limits.list(where={"route_id": route_id}, limit=1):
-        raise ApiError(409, "conflict", "rate limits still count requests to it")
+    await refuse_if_counted(access.scope, route_id)
     await access.scope.routes.delete(route_id, expected_version=expected_version(if_match))
     await access.record("delete route", ("route", route_id), before=before.model_dump(mode="json"))
+
+
+async def refuse_if_counted(store: OrgScope, route_id: UUID) -> None:
+    """A route can go only once no limit, budget or policy applies to it, and no rate limit
+    counts requests to it."""
+    await refuse_if_in_use(store, "route", route_id)
+    if await store.rate_limits.list(where={"route_id": route_id}, limit=1):
+        raise ApiError(409, "conflict", "rate limits still count requests to it")
 
 
 async def policy_of(store: OrgScope, row: records.Policy) -> Policy:

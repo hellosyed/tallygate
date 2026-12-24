@@ -7,6 +7,7 @@ again changes nothing. Snapshots are then built from the store, as in every mode
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -52,6 +53,7 @@ from tallygate.controlplane.resources import Resource, named
 from tallygate.controlplane.routes import (
     policy_columns,
     policy_of,
+    refuse_if_counted,
     route_columns,
     route_of,
     set_bindings,
@@ -88,6 +90,16 @@ def _json(model: BaseModel) -> dict[str, JsonValue]:
     return dumped
 
 
+def _policy_json(spec: PolicySpec) -> dict[str, JsonValue]:
+    """The store keeps a policy's bindings in an order of its own, so their order is not
+    compared."""
+    dumped = _json(spec)
+    bindings = dumped.get("bindings")
+    if isinstance(bindings, list):
+        dumped["bindings"] = sorted(bindings, key=lambda each: json.dumps(each, sort_keys=True))
+    return dumped
+
+
 @dataclass(frozen=True)
 class _Kind[Spec: BaseModel, Row: records.Record]:
     """One kind of document, and how the admin API stores it."""
@@ -107,6 +119,8 @@ class _Kind[Spec: BaseModel, Row: records.Record]:
     """What is stored beside the row: a route's targets, a policy's bindings."""
     scope_type: str | None = None
     """If limits, budgets and policies can apply to it: the type of scope it is."""
+    compared: Callable[[Spec], dict[str, JsonValue]] = _json
+    """What is compared to tell whether the files change it."""
 
     @property
     def target(self) -> str:
@@ -260,6 +274,7 @@ _POLICIES = _Kind(
     policy_of,
     _policy_columns,
     _bindings,
+    compared=_policy_json,
 )
 _RATE_LIMITS = _Kind(
     "RateLimit",
@@ -332,7 +347,7 @@ class _Load:
         for name, spec in wanted.items():
             self.at = self.places[kind.kind, name]
             existing = current.get(name)
-            if existing is not None and _json(existing.spec) == _json(spec):
+            if existing is not None and kind.compared(existing.spec) == kind.compared(spec):
                 continue
             columns = await kind.columns(self.store, self.services, spec)
             if existing is None:
@@ -364,7 +379,9 @@ class _Load:
             if name in wanted:
                 continue
             self.at = f"the {kind.noun} {name!r}, which the files no longer have"
-            if kind.scope_type is not None:
+            if kind is _ROUTES:
+                await refuse_if_counted(self.store, view.id)
+            elif kind.scope_type is not None:
                 await refuse_if_in_use(self.store, kind.scope_type, view.id)
             if kind is _PROJECTS:
                 await self.remove_keys(name, view.id)
@@ -393,11 +410,6 @@ class _Load:
             await self.record("delete key", ("api_key", key.id), before=_json(key_of(key)))
 
     async def run(self) -> None:
-        for placed in self.files.documents:
-            if isinstance(placed.document, AlertSink):
-                logger.warning(
-                    "%s: AlertSink documents are not used yet, so it is skipped", placed.where
-                )
         await self.load_credentials()
         teams = await self.apply(_TEAMS, TeamSpec)
         projects = await self.apply(_PROJECTS, ProjectSpec)
@@ -489,6 +501,13 @@ class _Load:
             )
 
 
+_INTEGRITY: Final = {
+    "23503": "other resources still use it",
+    "23505": "one with that name already exists",
+}
+"""Clashes with what is stored, as the admin API names them."""
+
+
 async def load_files(
     store: OrgScope, services: Services, files: ConfigFiles, *, prune: bool
 ) -> int:
@@ -502,8 +521,15 @@ async def load_files(
         await load.run()
     except ApiError as error:
         raise LoadError(f"{load.at}: {error.message}") from None
-    except IntegrityError:
-        raise LoadError(f"{load.at}: other resources still use it") from None
+    except IntegrityError as error:
+        code = getattr(error.orig, "sqlstate", None)
+        problem = _INTEGRITY.get(str(code), "the store refused the change")
+        raise LoadError(f"{load.at}: {problem}") from None
+    for placed in files.documents:
+        if isinstance(placed.document, AlertSink):
+            logger.warning(
+                "%s: AlertSink documents are not used yet, so it is skipped", placed.where
+            )
     return load.changes
 
 
@@ -529,7 +555,9 @@ async def watch_files(
     while True:
         try:
             files = await anyio.to_thread.run_sync(read_config_files, directory)
-            if files.fingerprint != loaded:
+            if files.fingerprint == loaded:
+                complaint = None
+            else:
                 changes = await load_once(services, files, prune=prune)
                 if changes is None:
                     complaint = _complain(
