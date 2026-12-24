@@ -280,6 +280,17 @@ async def test_connect_timeout_covers_the_name_lookup() -> None:
     assert "reached" in error.message
 
 
+async def test_a_name_that_dns_cannot_hold_is_a_connection_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Python fails to encode it before asking DNS, with an error that is not an OSError.
+    http = HttpcoreClient()
+    error = await failure(http, UpstreamRequest(method="GET", url="http://api..provider.test"))
+    await http.aclose()
+    assert error.message == "The connection to the provider failed."
+    assert "cannot look up api..provider.test" in caplog.text
+
+
 async def test_connect_timeout_when_every_connection_is_in_use(
     provider: FakeProvider, url: str
 ) -> None:

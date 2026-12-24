@@ -36,7 +36,8 @@ async def check_upstream(url: str, *, allow_private: bool, resolver: Resolver) -
         with anyio.move_on_after(LOOKUP_SECONDS):
             try:
                 addresses = await resolver(host, port)
-            except OSError:
+            except (OSError, UnicodeError):
+                # Not found, or a name that DNS cannot hold. The gateway refuses it too.
                 addresses = []
     for address in addresses:
         try:

@@ -85,6 +85,10 @@ def _upstream_url(value: str) -> str:
     if url.query or url.fragment:
         raise ValueError("a URL cannot have a query or a fragment")
     _ = url.port  # Raises ValueError if it is not a valid port.
+    try:
+        url.hostname.encode("idna")
+    except UnicodeError:
+        raise ValueError("the host name has an empty or too long part") from None
     return value
 
 

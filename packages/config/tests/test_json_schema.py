@@ -23,6 +23,8 @@ ONLY_THE_MODELS_CATCH = {
     "address with a bad port",
     "address with a password",
     "address with a query",
+    "address with a long part",
+    "address with an empty part",
     "address without a host",
     "backoff that starts above its maximum",
     "chat without an output limit",
