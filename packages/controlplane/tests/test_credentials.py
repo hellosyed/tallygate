@@ -151,11 +151,22 @@ async def test_providers_and_deployments(
         {"type": "openai_compatible"},
         {"type": "openai", "settings": {"extraHeaders": {"Authorization": "x"}}},
         {"type": "openai", "baseUrl": "ftp://example.com"},
+        {"type": "openai_compatible", "baseUrl": "http://10.0.0.5:8000"},
+        {"type": "openai_compatible", "baseUrl": "http://169.254.169.254"},
     ):
         answer = await client.post(
             f"{V1}/providers", headers=admin, json={"name": "other", "spec": wrong}
         )
         assert answer.status_code == 422, wrong
+
+    # Replacing a provider is checked the same way, and changes nothing when refused.
+    inside = spec | {"baseUrl": "http://10.0.0.5:8000"}
+    replaced = await client.put(
+        f"{V1}/providers/{made.json()['id']}", headers=admin, json={"spec": inside}
+    )
+    assert (replaced.status_code, replaced.json()["error"]["type"]) == (422, "forbidden_address")
+    kept = await client.get(f"{V1}/providers/{made.json()['id']}", headers=admin)
+    assert kept.json()["spec"]["baseUrl"] is None
 
     deployment = await client.post(
         f"{V1}/deployments", headers=admin, json={"name": "gpt-4o", "spec": DEPLOYMENT}

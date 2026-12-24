@@ -57,6 +57,11 @@ def settings(**changes: object) -> ControlplaneSettings:
     return ControlplaneSettings.model_validate(values | changes)
 
 
+async def no_lookups(host: str, port: int) -> list[str]:
+    """Tests never ask real DNS. Names that do not resolve are saved, as the gateway checks them."""
+    raise OSError(f"no lookups in tests: {host}:{port}")
+
+
 @pytest.fixture
 def services(connection: AsyncConnection) -> Services:
     @asynccontextmanager
@@ -70,6 +75,7 @@ def services(connection: AsyncConnection) -> Services:
         keyring=Keyring.parse(generate_key()),
         settings=settings(),
         passwords=FAST_PASSWORDS,
+        resolver=no_lookups,
     )
 
 

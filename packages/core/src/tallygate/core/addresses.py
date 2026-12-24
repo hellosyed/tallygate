@@ -1,7 +1,9 @@
 """Which addresses the gateway may connect to.
 
 An administrator chooses provider URLs, and DNS chooses what they lead to. Without a check,
-either could point the gateway at a cloud metadata service or a database (ADR 0003).
+either could point the gateway at a cloud metadata service or a database (ADR 0003). The
+gateway checks every address it connects to, and the control plane checks a provider's URL
+when it is saved, with the same rules.
 
 The ranges are listed here instead of asking `ipaddress`, whose answers have changed between
 patch releases of Python.
@@ -9,7 +11,21 @@ patch releases of Python.
 
 from __future__ import annotations
 
+import asyncio
+import socket
+from collections.abc import Awaitable, Callable
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
+
+type Resolver = Callable[[str, int], Awaitable[list[str]]]
+"""Turns a host name into addresses, best first."""
+
+
+async def resolve(host: str, port: int) -> list[str]:
+    """Ask the operating system."""
+    loop = asyncio.get_running_loop()
+    found = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return list(dict.fromkeys(str(address[0]) for *_, address in found))
+
 
 _PRIVATE_V4 = [
     IPv4Network("10.0.0.0/8"),

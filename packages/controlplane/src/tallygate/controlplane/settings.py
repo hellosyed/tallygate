@@ -49,6 +49,10 @@ class ControlplaneSettings(BaseSettings):
     sign_in_address_free_attempts: PositiveInt = 100
     """Wrong passwords from one address, for any emails, before each try from it has to wait
     too. Higher, because many people can share an address."""
+    allow_private_upstreams: bool = False
+    """Allow saving providers at private addresses, such as a model server in the same network.
+    Link-local and cloud metadata addresses are refused either way. The gateway has the same
+    setting, `TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS`, and checks again when it connects."""
     trusted_proxies: list[IPvAnyNetwork] = []
     """Proxies in front of the control plane, such as `10.0.0.0/8`. Only for a request from one
     of these is `X-Forwarded-For` read to find the client's address. By default nobody is

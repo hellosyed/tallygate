@@ -151,7 +151,7 @@ curl -H "authorization: Bearer $TALLYGATE_ADMIN_TOKEN" -H 'content-type: applica
   https://tallygate.example.com/admin/v1/credentials
 ```
 
-A provider then names it, as in a config document: `{"name": "openai", "spec": {"type": "openai", "credential": "openai"}}`. To replace the key, `PATCH /credentials/{id}` with a new `secret`; a credential that a provider uses cannot be deleted.
+A provider then names it, as in a config document: `{"name": "openai", "spec": {"type": "openai", "credential": "openai"}}`. A provider's `baseUrl` is checked when it is saved, with the rules the gateway uses when it connects: a private address needs `TALLYGATE_CONTROLPLANE_ALLOW_PRIVATE_UPSTREAMS=true`, and link-local and cloud metadata addresses are always refused, with `422 forbidden_address`. To replace the key, `PATCH /credentials/{id}` with a new `secret`; a credential that a provider uses cannot be deleted.
 
 ## Secrets the control plane needs
 
