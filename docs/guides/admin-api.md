@@ -17,7 +17,7 @@ tallygate controlplane
 
 - `migrate` brings the database schema up to date. It is safe to run again. After installing a new version, run it before starting that version.
 - `bootstrap` creates the organisation and its first admin, and prints the admin's password once. It does nothing if the organisation exists already.
-- `controlplane` serves the admin API.
+- `controlplane` serves the admin API on port 8081, and the internal API that gateways fetch their config from on port 8082 ([ADR 0021](../adr/0021-config-snapshots.md)). Keep port 8082 reachable from gateways only.
 
 Sign in with the printed password, then set your own with `POST /admin/v1/auth/password`.
 
@@ -157,8 +157,9 @@ A provider then names it, as in a config document: `{"name": "openai", "spec": {
 
 - **The pepper**: 32 random bytes in base64, in `TALLYGATE_PEPPER` or in the file named by `TALLYGATE_CONTROLPLANE_PEPPER_FILE`. Gateway keys, admin tokens and sessions are stored only as HMACs keyed with it, so it must not be in the database or its backups. Losing it signs everyone out and makes every key and token invalid.
 - **The key-encryption keys**: see [credential encryption](../adr/0017-credential-encryption.md). They go in `TALLYGATE_KEK` or the file named by `TALLYGATE_CONTROLPLANE_KEK_FILE`.
+- **The internal secret**: 32 random bytes in base64, in `TALLYGATE_INTERNAL_SECRET` or the file named by `TALLYGATE_CONTROLPLANE_INTERNAL_SECRET_FILE`. Every gateway has the same one. Snapshots are signed with a key derived from it, and gateways fetch them with a token derived from it. To change it without downtime, give the new one first and the old one after it, separated by a comma or a line break, everywhere; then remove the old one.
 
-One way to make a pepper:
+One way to make a pepper or an internal secret:
 
 ```bash
 python3 -c 'import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())'

@@ -535,6 +535,46 @@ class Delays:
         )
 
 
+class ConfigVersions(_Scoped):
+    """Version numbers for the snapshots the control plane serves (ADR 0021)."""
+
+    async def latest(self) -> tuple[int, bytes] | None:
+        """The highest version and its SHA-256, if any."""
+        table = schema.config_versions
+        statement = (
+            select(table.c.version, table.c.snapshot_sha256)
+            .where(self._in_org(table))
+            .order_by(table.c.version.desc())
+            .limit(1)
+        )
+        found = await self._rows(statement)
+        if not found:
+            return None
+        version, digest = found[0]["version"], found[0]["snapshot_sha256"]
+        if not isinstance(version, int) or not isinstance(digest, bytes):
+            raise TypeError("a config version is not a number and a hash")
+        return version, digest
+
+    async def record(self, sha256: bytes, *, attempts: int = 5) -> int:
+        """The version of a snapshot: the latest one if it has this hash, otherwise the next.
+
+        Another control plane can take the next number first. Then this one tries again.
+        """
+        table = schema.config_versions
+        for _ in range(attempts):
+            latest = await self.latest()
+            if latest is not None and latest[1] == sha256:
+                return latest[0]
+            version = 1 if latest is None else latest[0] + 1
+            row = {"org_id": self._org, "version": version, "snapshot_sha256": sha256}
+            inserted = await self._execute(
+                pg_insert(table).on_conflict_do_nothing().returning(table.c.version), [row]
+            )
+            if inserted.first() is not None:
+                return version
+        raise VersionConflictError("other control planes kept taking the next version")
+
+
 class Scopes(_Scoped):
     """What refers to a scope. A scope is not a foreign key, so nothing else stops a team,
     project or route from being deleted while a limit, budget or policy still applies to it."""
@@ -596,3 +636,4 @@ class OrgScope:
         self.budgets = Controls(connection, org, schema.budgets, records.Budget)
         self.scopes = Scopes(connection, org)
         self.audit_log = AuditLog(connection, org)
+        self.config_versions = ConfigVersions(connection, org)

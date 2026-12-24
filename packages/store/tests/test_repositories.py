@@ -61,6 +61,7 @@ REPOSITORY_CLASSES = (
     repositories.ApiKeys,
     repositories.Controls,
     repositories.Scopes,
+    repositories.ConfigVersions,
     repositories.SignInAttempts,
     repositories.Sessions,
     repositories.Organizations,
@@ -722,6 +723,49 @@ def test_waits_are_bounded() -> None:
     for first, longest in ((timedelta(0), day), (day, timedelta(hours=1)), (day, 2 * day)):
         with pytest.raises(ValueError, match="waits must be"):
             repositories.Delays(free=1, first=first, longest=longest, forget_after=day)
+
+
+async def test_config_versions_only_go_up(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+    ours, theirs = orgs
+    one, two = secrets.token_bytes(32), secrets.token_bytes(32)
+    async with store.begin() as connection:
+        versions = OrgScope(connection, ours.id).config_versions
+        assert await versions.latest() is None
+        assert await versions.record(one) == 1
+        assert await versions.record(one) == 1
+        assert await versions.record(two) == 2
+        # Back to an earlier config: still a new version, so a gateway takes it.
+        assert await versions.record(one) == 3
+        assert await versions.latest() == (3, one)
+        # Each organisation counts its own.
+        assert await OrgScope(connection, theirs.id).config_versions.record(two) == 1
+
+        # Another control plane takes the next number between reading and writing.
+        real_latest = versions.latest
+        calls = 0
+
+        async def stale() -> tuple[int, bytes] | None:
+            nonlocal calls
+            calls += 1
+            found = await real_latest()
+            if calls == 1:
+                await connection.execute(
+                    schema.config_versions.insert(),
+                    [{"org_id": ours.id, "version": 4, "snapshot_sha256": two}],
+                    execution_options={guard.ORG_OPTION: ours.id},
+                )
+            return found
+
+        versions.latest = stale  # type: ignore[method-assign]
+        assert await versions.record(secrets.token_bytes(32)) == 5
+        versions.latest = real_latest  # type: ignore[method-assign]
+        with pytest.raises(repositories.VersionConflictError):
+            await versions.record(secrets.token_bytes(32), attempts=0)
+        for org in (ours.id, theirs.id):
+            await connection.execute(
+                delete(schema.config_versions).where(schema.config_versions.c.org_id == org),
+                execution_options={guard.ORG_OPTION: org},
+            )
 
 
 async def test_attempts_at_the_same_time_are_all_counted(

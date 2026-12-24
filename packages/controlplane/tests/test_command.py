@@ -10,8 +10,11 @@ import httpx2
 import pytest
 
 from tallygate.config.crypto import generate_key
+from tallygate.config.signing import InternalSecrets, generate_internal_secret
+from tallygate.config.snapshot import read_signed
 from tallygate.config.tokens import generate_pepper
 from tallygate.controlplane import command
+from tallygate.controlplane.internal import SIGNATURE_HEADER, SNAPSHOT_PATH
 from tallygate.controlplane.settings import ControlplaneSettings
 
 from .conftest import BASE_URL
@@ -30,6 +33,7 @@ def environment(empty_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> A
     monkeypatch.setenv("TALLYGATE_CONTROLPLANE_DATABASE_URL", url)
     monkeypatch.setenv("TALLYGATE_PEPPER", generate_pepper())
     monkeypatch.setenv("TALLYGATE_KEK", generate_key())
+    monkeypatch.setenv("TALLYGATE_INTERNAL_SECRET", generate_internal_secret())
     return empty_engine
 
 
@@ -48,6 +52,13 @@ async def test_migrate_then_bootstrap_once(
     assert await run(command.migrate) == 0
     assert await run(command.migrate) == 0
     assert capsys.readouterr().out.count("up to date") == 2
+    internal = command.build_internal_app(ControlplaneSettings(), environment)
+    keys = InternalSecrets.load(ControlplaneSettings().internal_secret)
+    token = {"authorization": f"Bearer {keys.token()}"}
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=internal), base_url=BASE_URL
+    ) as client:
+        assert (await client.get(SNAPSHOT_PATH, headers=token)).status_code == 503
 
     assert await run(lambda: command.bootstrap("Root@Example.com", name="Root")) == 0
     printed = capsys.readouterr().out
@@ -68,6 +79,14 @@ async def test_migrate_then_bootstrap_once(
         cookie = answer.headers["set-cookie"].split(";")[0]
         events = await client.get("/admin/v1/audit-events", headers={"cookie": cookie})
         assert [event["action"] for event in events.json()["items"]] == ["bootstrap", "sign in"]
+
+    # Read in a read-only REPEATABLE READ transaction, and versioned in another.
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=internal), base_url=BASE_URL
+    ) as client:
+        answer = await client.get(SNAPSHOT_PATH, headers=token)
+        assert answer.status_code == 200, answer.text
+        assert read_signed(answer.content, answer.headers[SIGNATURE_HEADER], keys).version == 1
 
     assert await run(lambda: command.bootstrap("other@example.com")) == 2
     again = capsys.readouterr()

@@ -5,10 +5,13 @@ Settings come from `TALLYGATE_CONTROLPLANE_*` environment variables, as for the 
 
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
+import signal
 import sys
-from typing import TYPE_CHECKING, NoReturn
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, NoReturn, override
 
 import anyio
 import anyio.to_thread
@@ -18,9 +21,11 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from tallygate.config import crypto, tokens
+from tallygate.config.signing import InternalSecrets, SigningError
 from tallygate.config.types import UnreadableSecretError
 from tallygate.controlplane.app import create_app
 from tallygate.controlplane.context import Services
+from tallygate.controlplane.internal import InternalServices, create_internal_app
 from tallygate.controlplane.settings import ControlplaneSettings
 from tallygate.core.clock import SystemClock
 from tallygate.core.ids import IdGenerator
@@ -30,8 +35,11 @@ from tallygate.store.database import connect, connect_for_migrations
 from tallygate.store.repositories import OrgScope
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fastapi import FastAPI
     from sqlalchemy.ext.asyncio import AsyncEngine
+    from starlette.applications import Starlette
 
 PASSWORD_BYTES = 18
 """A printed password of 24 characters."""
@@ -70,18 +78,63 @@ def build_app(settings: ControlplaneSettings, engine: AsyncEngine) -> FastAPI:
     return create_app(services)
 
 
-def controlplane() -> None:
-    """Serve the admin API. Run `tallygate migrate` first."""
-    settings = _settings()
-    app = build_app(settings, _engine(settings))
-    uvicorn.run(
-        app,
-        host=settings.host,
-        port=settings.port,
-        access_log=False,
-        server_header=False,
-        proxy_headers=False,
+def build_internal_app(settings: ControlplaneSettings, engine: AsyncEngine) -> Starlette:
+    """The internal API that gateways fetch snapshots from."""
+    try:
+        internal_secrets = InternalSecrets.load(settings.internal_secret)
+    except SigningError as error:
+        _fail(str(error))
+    consistent = engine.execution_options(
+        isolation_level="REPEATABLE READ", postgresql_readonly=True
     )
+    return create_internal_app(
+        InternalServices(read=consistent.begin, write=engine.begin, secrets=internal_secrets)
+    )
+
+
+class _Server(uvicorn.Server):
+    """Leaves signals to `serve_together`, which stops both servers on the first one."""
+
+    @override
+    @contextmanager
+    def capture_signals(self) -> Iterator[None]:
+        yield
+
+
+def _server(app: FastAPI | Starlette, host: str, port: int) -> uvicorn.Server:
+    config = uvicorn.Config(
+        app, host=host, port=port, access_log=False, server_header=False, proxy_headers=False
+    )
+    return _Server(config)
+
+
+async def serve_together(*servers: uvicorn.Server) -> None:
+    loop = asyncio.get_running_loop()
+
+    def stop() -> None:
+        for server in servers:
+            server.should_exit = True
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop)
+    try:
+        async with anyio.create_task_group() as group:
+            for server in servers:
+                group.start_soon(server.serve)
+    finally:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.remove_signal_handler(sig)
+
+
+def controlplane() -> None:
+    """Serve the admin API and the internal API. Run `tallygate migrate` first."""
+    settings = _settings()
+    engine = _engine(settings)
+    admin = _server(build_app(settings, engine), settings.host, settings.port)
+    internal = _server(
+        build_internal_app(settings, engine), settings.internal_host, settings.internal_port
+    )
+    asyncio.run(serve_together(admin, internal))
 
 
 def migrate() -> None:

@@ -29,6 +29,14 @@ class ControlplaneSettings(BaseSettings):
     """The address to listen on."""
     port: PositiveInt = 8081
     """The port to listen on."""
+    internal_host: str = "127.0.0.1"
+    """The address of the internal API, which gateways fetch snapshots from. Gateways in other
+    containers or machines need it on an address they can reach, such as `0.0.0.0`."""
+    internal_port: PositiveInt = 8082
+    """The port of the internal API."""
+    internal_secret_file: Path | None = None
+    """A file with the internal secrets, newest first, shared with every gateway. Without it,
+    they are read from `TALLYGATE_INTERNAL_SECRET`."""
     pepper_file: Path | None = None
     """A file with the pepper. Without it, the pepper is read from `TALLYGATE_PEPPER`."""
     kek_file: Path | None = None
@@ -67,6 +75,12 @@ class ControlplaneSettings(BaseSettings):
         if self.pepper_file is not None:
             return SecretSource(file=str(self.pepper_file.absolute()))
         return SecretSource(env="TALLYGATE_PEPPER")
+
+    @property
+    def internal_secret(self) -> SecretSource:
+        if self.internal_secret_file is not None:
+            return SecretSource(file=str(self.internal_secret_file.absolute()))
+        return SecretSource(env="TALLYGATE_INTERNAL_SECRET")
 
     @property
     def kek(self) -> SecretSource:
