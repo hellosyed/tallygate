@@ -4,6 +4,8 @@
 - Without Redis, it stops working when each gateway next polls.
 - A gateway keeps serving while the control plane and Postgres are down, and a gateway
   restarted during that outage is ready from its kept snapshot.
+- In file mode, the files reach gateways, and a broken file stops neither the control plane
+  nor the revoking of a key (ADR 0022).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import pytest
 from tallygate.config import crypto, tokens
 from tallygate.config.signing import generate_internal_secret
 from tallygate.core.money import Money
-from tallygate.sdk import AdminClient
+from tallygate.sdk import AdminApiError, AdminClient
 from tallygate.sdk.models import (
     DeploymentSpec,
     NewAdminToken,
@@ -45,7 +47,7 @@ from tallygate.testing.postgres import postgres_server
 from tallygate.testing.processes import free_port, run_tallygate, tallygate
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterator
+    from collections.abc import AsyncIterator, Callable, Iterator, Mapping
     from pathlib import Path
     from uuid import UUID
 
@@ -71,9 +73,11 @@ class Stack:
     def admin(self) -> str:
         return f"http://127.0.0.1:{self.admin_port}"
 
-    def controlplane(self, *, redis: bool = True) -> ExitStack:
+    def controlplane(
+        self, *, redis: bool = True, extra: Mapping[str, str] | None = None
+    ) -> ExitStack:
         stack = ExitStack()
-        settings = {
+        settings = dict(extra or {}) | {
             "TALLYGATE_CONTROLPLANE_DATABASE_URL": self.database_url,
             "TALLYGATE_CONTROLPLANE_PORT": str(self.admin_port),
             "TALLYGATE_CONTROLPLANE_INTERNAL_PORT": str(self.internal_port),
@@ -191,10 +195,10 @@ async def a_key(admin: AdminClient, stack: Stack) -> tuple[UUID, str]:
     return issued.key.id, issued.secret
 
 
-def chat(port: int, key: str) -> int:
+def chat(port: int, key: str, route: str = "chat") -> int:
     answer = httpx2.post(
         f"http://127.0.0.1:{port}/v1/chat/completions",
-        json=HELLO,
+        json=HELLO | {"model": route},
         headers={"authorization": f"Bearer {key}"},
         trust_env=False,
         timeout=10,
@@ -296,3 +300,76 @@ async def test_traffic_survives_the_control_plane_and_postgres_stopping(
                 trust_env=False,
             )
             assert [model["id"] for model in models.json()["data"]] == ["chat"]
+
+
+def files_for(stack: Stack, tmp_path: Path) -> Path:
+    """Config files with a route to the fake provider, and the secret they name."""
+    secret = tmp_path / "upstream-key"
+    secret.write_text(secrets.token_urlsafe(16) + "\n")
+    config = tmp_path / "config"
+    config.mkdir()
+    documents = [
+        ("Credential", "fake", f"{{valueFrom: {{file: '{secret}'}}}}"),
+        ("Provider", "fake", f"{{type: fake, baseUrl: '{stack.provider}/v1', credential: fake}}"),
+        (
+            "Deployment",
+            "hello",
+            "{provider: fake, upstreamModel: fake/tokens=3, capabilities: [chat],"
+            " maxOutputTokens: 100, pricing: {inputUsdPerMillion: 0, outputUsdPerMillion: 0}}",
+        ),
+        ("Route", "chat", "{targets: [{deployment: hello}]}"),
+        ("Team", "ads", "{}"),
+        ("Project", "app", "{team: ads}"),
+    ]
+    (config / "config.yaml").write_text(
+        "---\n".join(
+            f"apiVersion: tallygate.dev/v1alpha1\nkind: {kind}\nmetadata: {{name: {name}}}\n"
+            f"spec: {spec}\n"
+            for kind, name, spec in documents
+        )
+    )
+    return config
+
+
+async def test_file_mode_reaches_gateways_and_a_broken_file_blocks_nothing(
+    stack: Stack, tmp_path: Path
+) -> None:
+    config = files_for(stack, tmp_path)
+    files = {
+        "TALLYGATE_CONTROLPLANE_CONFIG_DIR": str(config),
+        "TALLYGATE_CONTROLPLANE_CONFIG_POLL_SECONDS": "1",
+    }
+    port = free_port()
+    with ExitStack() as running:
+        # Started before bootstrap: it waits for the organisation, then loads the files.
+        controlplane = running.enter_context(stack.controlplane(extra=files))
+        client = await admin_client(stack)
+        async with client:
+            projects: list[UUID] = []
+
+            async def loaded() -> None:
+                with anyio.fail_after(10):
+                    while not projects:
+                        projects.extend(p.id for p in (await client.list_projects()).items)
+                        await anyio.sleep(0.2)
+
+            await loaded()
+            issued = await client.create_key(NewKey(project_id=projects[0], name="app"))
+            running.enter_context(stack.gateway(port, tmp_path / "snapshot"))
+            await within(5, lambda: chat(port, issued.secret) == 200)
+
+            with pytest.raises(AdminApiError) as refused:
+                await client.create_team(NewTeam(name="search", spec=TeamSpec()))
+            assert (refused.value.status, refused.value.type) == (409, "managed_by_files")
+
+            (config / "more.yaml").write_text(
+                "apiVersion: tallygate.dev/v1alpha1\nkind: Route\nmetadata: {name: more}\n"
+                "spec: {targets: [{deployment: hello}]}\n"
+            )
+            await within(5, lambda: chat(port, issued.secret, "more") == 200)
+
+            (config / "more.yaml").write_text("kind: [Route\n")
+            controlplane.close()
+            running.enter_context(stack.controlplane(extra=files))
+            await client.revoke_key(issued.key.id)
+            await within(2, lambda: chat(port, issued.secret) == 401)

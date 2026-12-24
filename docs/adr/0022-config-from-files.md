@@ -20,6 +20,7 @@ The control plane loads the directory into the store, and builds snapshots from 
 - Each file is read once. Its fingerprint and its documents come from the same bytes, so a ConfigMap swapped during a read cannot be half seen.
 - Each document is checked as the admin API checks it. A key twice in one mapping, or a kind and name twice in the directory, is refused, and the error names both places.
 - A Credential names where its secret is, `valueFrom: {env: ...}` or `{file: ...}`. The control plane reads it there when it loads the files. A trailing line break is dropped.
+- `AlertSink` documents are read and checked, and then skipped with a warning: nothing uses alert sinks yet.
 
 ### How it is loaded
 

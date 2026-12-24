@@ -17,7 +17,7 @@ from pydantic import JsonValue
 
 from tallygate.controlplane import audit
 from tallygate.controlplane.context import Caller, Connection, Principal, ServicesDep
-from tallygate.controlplane.errors import forbidden, not_found
+from tallygate.controlplane.errors import ApiError, forbidden, not_found
 from tallygate.store.repositories import OrgScope
 
 type Action = Literal["read", "write"]
@@ -45,6 +45,20 @@ TEAM_KINDS: Final[frozenset[Kind]] = frozenset(
 )
 """Kinds that a team owns. Rate limits and budgets belong to a team when their scope is the team,
 one of its projects or one of its keys; otherwise to the organisation."""
+FILE_KINDS: Final[frozenset[Kind]] = frozenset(
+    {
+        "teams",
+        "projects",
+        "credentials",
+        "providers",
+        "deployments",
+        "routes",
+        "policies",
+        "rate_limits",
+        "budgets",
+    }
+)
+"""Kinds that the config files hold in file mode (ADR 0022). The admin API only reads them then."""
 CATALOGUE: Final[frozenset[Kind]] = frozenset({"providers", "deployments", "routes"})
 """What everyone signed in can read, to choose the routes a gateway key may use."""
 
@@ -90,6 +104,8 @@ class Access:
     log: audit.Audit
     checked: bool = False
     events: int = field(default=0)
+    from_files: bool = False
+    """In file mode, for a kind the files hold: the caller may read it, and change it nowhere."""
 
     def check(self, team: UUID | None) -> None:
         """Raise 404 for a team the caller cannot see, and 403 for an action not allowed.
@@ -102,6 +118,13 @@ class Access:
             raise not_found()
         if not verdict:
             raise forbidden()
+        if self.from_files and self.action == "write":
+            raise ApiError(
+                409,
+                "managed_by_files",
+                f"{self.kind.replace('_', ' ')} are set in the config files here, so change them"
+                " there",
+            )
 
     def visible_teams(self) -> frozenset[UUID] | None:
         """For a list: the teams whose resources the caller may see, or `None` for all."""
@@ -143,7 +166,12 @@ class Allow:
     ) -> AsyncIterator[Access]:
         scope = OrgScope(opened, caller.org)
         access = Access(
-            caller, self.action, self.kind, scope, audit.Audit.of(scope, found.ids, request)
+            caller,
+            self.action,
+            self.kind,
+            scope,
+            audit.Audit.of(scope, found.ids, request),
+            from_files=found.settings.config_dir is not None and self.kind in FILE_KINDS,
         )
         if self.kind not in TEAM_KINDS:
             access.check(None)

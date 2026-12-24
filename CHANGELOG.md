@@ -53,3 +53,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - The gateway checks gateway keys: their scopes, allowed routes, expiry and address allowlist. `/v1/models` lists only the routes a key may use.
 - With Redis, the control plane tells gateways as soon as something they serve changes, so a revoked key stops working within about two seconds instead of at the next poll.
 - `tallygate-sdk`, a typed asynchronous client for the admin API, generated from its OpenAPI description. CI fails when it is stale.
+- File mode: with `TALLYGATE_CONTROLPLANE_CONFIG_DIR`, the control plane loads a directory of config documents into its store and keeps it in step with the files. The admin API then only reads what the files hold.

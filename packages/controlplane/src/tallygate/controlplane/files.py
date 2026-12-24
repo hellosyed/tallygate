@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 import anyio
+import anyio.to_thread
 from pydantic import SecretStr, TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -546,8 +547,11 @@ async def watch_files(
                 complaint,
                 f"cannot load the config files: the store is unavailable ({type(error).__name__})",
             )
-        except Exception:
-            logger.exception("loading the config files failed")
+        except Exception as error:
+            message = f"loading the config files failed: {type(error).__name__}"
+            if message != complaint:
+                logger.exception("%s", message)
+            complaint = message
         await anyio.sleep(every_seconds)
 
 
