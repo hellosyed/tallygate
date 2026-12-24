@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import IPvAnyNetwork, PositiveInt, SecretStr
+from pydantic import Field, IPvAnyNetwork, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from tallygate.config.types import SecretSource
@@ -40,10 +41,11 @@ class ControlplaneSettings(BaseSettings):
     sign_in_free_attempts: PositiveInt = 5
     """Wrong passwords for one email from one address before each try has to wait. Accounts
     are never locked: the right password from another address still works."""
-    sign_in_first_wait_seconds: PositiveInt = 1
+    sign_in_first_wait_seconds: Annotated[int, Field(ge=1, le=86_400)] = 1
     """The first wait. It doubles with each wrong password after that."""
-    sign_in_longest_wait_minutes: PositiveInt = 15
-    """The longest wait."""
+    sign_in_longest_wait_minutes: Annotated[int, Field(ge=1, le=1_440)] = 15
+    """The longest wait, at most a day. If it is shorter than the first wait, every wait is
+    this long."""
     sign_in_address_free_attempts: PositiveInt = 100
     """Wrong passwords from one address, for any emails, before each try from it has to wait
     too. Higher, because many people can share an address."""
@@ -77,10 +79,11 @@ class ControlplaneSettings(BaseSettings):
         return timedelta(minutes=self.session_idle_minutes)
 
     def sign_in_delays(self, free: int) -> Delays:
+        longest = timedelta(minutes=self.sign_in_longest_wait_minutes)
         return Delays(
             free=free,
-            first=timedelta(seconds=self.sign_in_first_wait_seconds),
-            longest=timedelta(minutes=self.sign_in_longest_wait_minutes),
+            first=min(timedelta(seconds=self.sign_in_first_wait_seconds), longest),
+            longest=longest,
             forget_after=SIGN_IN_MEMORY,
         )
 

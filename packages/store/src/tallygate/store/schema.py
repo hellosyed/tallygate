@@ -168,7 +168,6 @@ users = Table(
     Column("oidc_subject", Text),
     Column("is_org_admin", Boolean, nullable=False, server_default=text("false")),
     Column("disabled_at", DateTime(timezone=True)),
-    # Wrong passwords since the last good one.
     *_changes(),
     _org_reference(),
     _referable(),
