@@ -38,7 +38,7 @@ A rate limit, budget or policy binding applies to a scope: the organisation, a t
 - Changing a limit or budget to another scope needs the right role for both the old and the new one.
 - A scope is not a foreign key, because it can point at one of several tables. So a team, project or route that something applies to cannot be deleted: the answer is `409`, and the limit, budget or binding has to go first. Keys are revoked, never deleted.
 - Someone who is not an organisation admin gets the same `404` for a name that does not exist as for one in a team they cannot see.
-- Rotation makes a new key with a new id. So that rotating a key does not lift its limits, a limit or budget on a key also applies to the keys rotated from it, through `rotatedFromId`. The data plane applies this when it loads keys.
+- Rotation makes a new key with a new id. So that rotating a key does not lift its limits, a limit or budget on a key also applies to the keys rotated from it, through `rotatedFromId`. The data plane does not load keys from the store yet. When it does, it must follow this.
 
 ### How it is enforced
 

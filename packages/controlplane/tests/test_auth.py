@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     import httpx2
     from sqlalchemy.ext.asyncio import AsyncConnection
 
+    from tallygate.controlplane.context import Services
+
     from .conftest import Seed, World
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -235,6 +237,24 @@ async def test_changing_your_own_password(
         json={"currentPassword": "x", "newPassword": new},
     )
     assert (token.status_code, token.json()["error"]["type"]) == (400, "not_a_user")
+
+
+async def test_changing_a_password_respects_the_lockout(
+    client: httpx2.AsyncClient, world: World, services: Services
+) -> None:
+    signed_in = await sign_in(client, world.admin.email, world.password)
+    csrf = {CSRF_HEADER: signed_in.json()["csrfToken"]}
+    new = secrets.token_urlsafe(16)
+    for _ in range(services.settings.lock_after):
+        wrong = await client.post(
+            CHANGE_PASSWORD, headers=csrf, json={"currentPassword": "not it", "newPassword": new}
+        )
+        assert wrong.status_code == 403
+    right = await client.post(
+        CHANGE_PASSWORD, headers=csrf, json={"currentPassword": world.password, "newPassword": new}
+    )
+    assert right.status_code == 403
+    assert (await sign_in(client, world.admin.email, world.password)).status_code == 401
 
 
 async def test_admin_tokens(client: httpx2.AsyncClient, world: World, seed: Seed) -> None:
