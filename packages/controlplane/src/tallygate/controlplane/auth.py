@@ -208,6 +208,9 @@ async def change_password(
     user = await scope.users.get(caller.actor_id)
     if user is None:
         raise ApiError(404, "not_found", "no such user")
+    if user.locked_until is not None and user.locked_until > datetime.now(UTC):
+        # As at sign-in: a session must not be a way round the lockout.
+        return error_response(403, "wrong_password", "the current password is wrong")
     passwords = found.passwords
     current = body.current_password.get_secret_value()
     if not await anyio.to_thread.run_sync(

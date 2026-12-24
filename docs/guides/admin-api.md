@@ -1,6 +1,9 @@
 # Admin API
 
-The control plane serves the admin API at `/admin/v1`. The console and `tallyctl` use it, and so can your own scripts. Its OpenAPI description is at `/admin/v1/openapi.json`.
+The control plane serves the admin API at `/admin/v1`, for managing an organisation's users, teams, keys, models, routes, limits and budgets. Its OpenAPI description is at `/admin/v1/openapi.json`.
+
+!!! note
+    The gateway does not read what the admin API stores yet: it still serves the routes in its [config file](gateway.md). The admin API is ready to manage them, and the gateway will load them from it.
 
 ## Starting it
 
@@ -12,7 +15,7 @@ tallygate bootstrap ann@example.com --name Ann --organization Example
 tallygate controlplane
 ```
 
-- `migrate` brings the database schema up to date. It is safe to run again, and should run before every upgrade.
+- `migrate` brings the database schema up to date. It is safe to run again. After installing a new version, run it before starting that version.
 - `bootstrap` creates the organisation and its first admin, and prints the admin's password once. It does nothing if the organisation exists already.
 - `controlplane` serves the admin API.
 
@@ -149,7 +152,7 @@ A rate limit or budget applies to a scope, written as in config documents: `{"or
 
 Team admins manage the limits and budgets of their team, its projects and their keys; a team's `billing` role reads its budgets. Those on the organisation or on a route are for organisation admins. A team, project or route that a limit, budget or policy applies to cannot be deleted until that is removed.
 
-A limit or budget on a key also applies to the keys rotated from it, so rotating a key does not lift its limits.
+A limit or budget on a key is meant to apply to the keys rotated from it too, so that rotating a key does not lift its limits. The gateway will apply this when it loads keys from the control plane.
 
 ## Audit log
 
