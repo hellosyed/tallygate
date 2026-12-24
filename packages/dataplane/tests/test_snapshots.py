@@ -22,7 +22,7 @@ from tallygate.core.errors import ModelNotFoundError, NotReadyError, RouteUnavai
 from tallygate.dataplane.app import Dataplane, _Holding
 from tallygate.dataplane.auth import Authenticator
 from tallygate.dataplane.runtime import Current, build_runtime
-from tallygate.dataplane.snapshots import SIGNATURE_HEADER, SnapshotSource
+from tallygate.dataplane.snapshots import SIGNATURE_HEADER, SnapshotSource, listen_for_changes
 from tallygate.providers.http import RawResponse, UpstreamClient, UpstreamRequest
 
 if TYPE_CHECKING:
@@ -428,3 +428,50 @@ async def test_a_stream_holds_its_runtime_until_it_ends() -> None:
 
     await _Holding(app, stack)({}, None, None)  # type: ignore[arg-type]
     assert events == ["streaming", "released"]
+
+
+async def test_a_disk_that_cannot_be_written_does_not_stop_a_swap(
+    keys: InternalSecrets, keyring: crypto.Keyring, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    plane = ControlPlane(keys)
+    plane.serve(Snapshot.of(config(keyring), 1))
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("")
+    polling = source(keys, keyring, plane, blocker / "snapshot")
+    assert await polling.poll()
+    assert polling.current.runtime is not None
+    assert "cannot keep the snapshot on disk" in caplog.text
+
+    # Once the disk can be written, the next poll keeps it, though nothing is new.
+    blocker.unlink()
+    blocker.mkdir()
+    assert not await polling.poll()
+    assert (blocker / "snapshot").read_bytes() == to_file(plane.data, plane.signature)
+
+
+def source_of_polls() -> SnapshotSource:
+    keys = InternalSecrets.parse(generate_internal_secret())
+    return SnapshotSource(
+        url="http://controlplane.test:8082",
+        secrets=keys,
+        current=Current(Client, CLOCK),
+        build=lambda snapshot: pytest.fail("no snapshots here"),
+        path=None,
+    )
+
+
+class Broken:
+    def __init__(self) -> None:
+        self.tries = 0
+
+    def pubsub(self) -> object:
+        self.tries += 1
+        raise RuntimeError("a bug")
+
+
+async def test_a_bug_does_not_stop_the_listener(caplog: pytest.LogCaptureFixture) -> None:
+    broken = Broken()
+    with anyio.move_on_after(0.5):
+        await listen_for_changes(broken, source_of_polls(), max_delay=0.01)  # type: ignore[arg-type]
+    assert broken.tries > 1
+    assert "listening for config changes failed" in caplog.text

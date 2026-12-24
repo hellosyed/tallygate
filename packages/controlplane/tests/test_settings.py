@@ -67,3 +67,21 @@ def test_secrets_from_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     settings = ControlplaneSettings()
     assert settings.pepper == SecretSource(file=str(tmp_path / "pepper"))
     assert settings.kek == SecretSource(file=str(tmp_path / "kek"))
+
+
+@pytest.mark.parametrize(
+    ("text", "networks"),
+    [
+        ("", []),
+        ("10.0.0.0/8", ["10.0.0.0/8"]),
+        ("10.0.0.0/8, 2001:db8::/32", ["10.0.0.0/8", "2001:db8::/32"]),
+        ('["10.0.0.0/8"]', ["10.0.0.0/8"]),
+    ],
+)
+def test_trusted_proxies_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, text: str, networks: list[str]
+) -> None:
+    monkeypatch.setenv("TALLYGATE_CONTROLPLANE_DATABASE_URL", "postgresql+asyncpg://db/x")
+    monkeypatch.setenv("TALLYGATE_CONTROLPLANE_TRUSTED_PROXIES", text)
+    found = ControlplaneSettings().trusted_proxies
+    assert [str(network) for network in found] == networks

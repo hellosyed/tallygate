@@ -50,6 +50,7 @@ class SnapshotSource:
     timeout_seconds: float = 5.0
     transport: httpx2.AsyncBaseTransport | None = None
     _snapshot: Snapshot | None = None
+    _unsaved: bytes | None = field(default=None, repr=False)
     _wake: anyio.Event | None = None
 
     @property
@@ -95,6 +96,7 @@ class SnapshotSource:
             logger.warning("cannot reach the control plane: %s", type(error).__name__)
             return False
         if answer.status_code == httpx2.codes.NOT_MODIFIED:
+            await self._save()
             return False
         if answer.status_code != httpx2.codes.OK:
             logger.warning("the control plane answered %d for the snapshot", answer.status_code)
@@ -133,10 +135,26 @@ class SnapshotSource:
                     raise RefusedError(f"version {snapshot.version} came with another config")
                 return
         runtime = self.build(snapshot)
-        if keep is not None and self.path is not None:
-            await anyio.to_thread.run_sync(write_safely, self.path, keep)
+        # Serve it first: a disk that cannot be written must not keep a revoked key working.
         await self.current.swap(runtime)
         self._snapshot = snapshot
+        self._unsaved = keep
+        await self._save()
+
+    async def _save(self) -> None:
+        """Keep the snapshot in use on disk. Tried again on each poll until it works, since a
+        304 does not bring the bytes again."""
+        if self._unsaved is None or self.path is None:
+            return
+        try:
+            await anyio.to_thread.run_sync(write_safely, self.path, self._unsaved)
+        except OSError as error:
+            logger.warning(
+                "cannot keep the snapshot on disk, so a restart needs the control plane: %s",
+                error.strerror or type(error).__name__,
+            )
+            return
+        self._unsaved = None
 
 
 def write_safely(path: Path, content: bytes) -> None:
@@ -170,14 +188,14 @@ async def listen_for_changes(
     redis-py resubscribes by itself after it reconnects, and the server confirms with a
     `subscribe` message.
     """
-    delay = 1.0
+    delay = first = min(1.0, max_delay)
     while True:
         try:
             async with client.pubsub() as pubsub:
                 await pubsub.subscribe(CHANNEL)
                 async for message in pubsub.listen():
                     if message["type"] in {"subscribe", "message"}:
-                        delay = 1.0
+                        delay = first
                         source.poll_now()
         except (RedisError, OSError) as error:
             logger.warning(
@@ -185,5 +203,8 @@ async def listen_for_changes(
                 source.poll_seconds,
                 type(error).__name__,
             )
+        except Exception:
+            # This shares a task group with the polls: a bug here must not stop them.
+            logger.exception("listening for config changes failed")
         await anyio.sleep(delay)
         delay = min(delay * 2, max_delay)

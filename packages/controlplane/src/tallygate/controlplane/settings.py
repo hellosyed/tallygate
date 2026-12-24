@@ -6,10 +6,10 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, IPvAnyNetwork, PositiveInt, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BeforeValidator, Field, IPvAnyNetwork, PositiveInt, SecretStr
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from tallygate.config.types import SecretSource
+from tallygate.config.types import SecretSource, comma_separated
 from tallygate.store.repositories import Delays
 
 SIGN_IN_MEMORY = timedelta(days=1)
@@ -64,10 +64,10 @@ class ControlplaneSettings(BaseSettings):
     """Allow saving providers at private addresses, such as a model server in the same network.
     Link-local and cloud metadata addresses are refused either way. The gateway has the same
     setting, `TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS`, and checks again when it connects."""
-    trusted_proxies: list[IPvAnyNetwork] = []
-    """Proxies in front of the control plane, such as `10.0.0.0/8`. Only for a request from one
-    of these is `X-Forwarded-For` read to find the client's address. By default nobody is
-    trusted, and the address is the one the request came from."""
+    trusted_proxies: Annotated[list[IPvAnyNetwork], NoDecode, BeforeValidator(comma_separated)] = []
+    """Proxies in front of the control plane, such as `10.0.0.0/8, 192.168.0.0/16`. Only for a
+    request from one of these is `X-Forwarded-For` read to find the client's address. By
+    default nobody is trusted, and the address is the one the request came from."""
     key_rotation_hours: PositiveInt = 24
     """How long a rotated gateway key keeps working, unless the request says otherwise."""
     secure_cookies: bool = True

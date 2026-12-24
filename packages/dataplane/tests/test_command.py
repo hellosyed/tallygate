@@ -75,3 +75,11 @@ def test_the_defaults_are_safe(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_only_large_work_goes_to_a_thread(size: int, same_thread: bool) -> None:
     here = threading.get_ident()
     assert (await offload(threading.get_ident, size=size) == here) is same_thread
+
+
+@pytest.mark.parametrize("text", ["10.0.0.0/8, 2001:db8::/32", '["10.0.0.0/8", "2001:db8::/32"]'])
+def test_trusted_proxies_from_the_environment(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    monkeypatch.setenv("TALLYGATE_DATAPLANE_CONFIG_FILE", str(EXAMPLE))
+    monkeypatch.setenv("TALLYGATE_DATAPLANE_TRUSTED_PROXIES", text)
+    found = DataplaneSettings().trusted_proxies
+    assert [str(network) for network in found] == ["10.0.0.0/8", "2001:db8::/32"]
