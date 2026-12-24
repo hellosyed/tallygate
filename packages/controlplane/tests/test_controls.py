@@ -166,6 +166,32 @@ async def test_limits_and_budgets(
     assert in_use.json()["error"]["message"] == "rate limits still count requests to it"
 
 
+async def test_a_project_with_keys_stays(
+    client: httpx2.AsyncClient, admin: dict[str, str], world: World, seed: Seed
+) -> None:
+    """A key cannot outlive its project, so neither can the limits on the key."""
+    scope = seed.scope(world.org.id)
+    project = await scope.projects.add(
+        records.Project(id=seed.services.ids.new(), team_id=world.team.id, name="app")
+    )
+    issued = tokens.issue("gateway key")
+    await scope.api_keys.add(
+        records.ApiKey(
+            id=seed.services.ids.new(),
+            project_id=project.id,
+            name="app",
+            prefix=issued.prefix,
+            secret_hmac=seed.services.pepper.digest("gateway key", issued.secret),
+        )
+    )
+    spec = {"scope": {"key": issued.prefix}, "maxConcurrent": 1}
+    made = await client.post(f"{V1}/rate-limits", headers=admin, json={"name": "k", "spec": spec})
+    assert made.status_code == 201
+    answer = await client.delete(f"{V1}/projects/{project.id}", headers=admin)
+    assert (answer.status_code, answer.json()["error"]["type"]) == (409, "conflict")
+    assert (await client.get(f"{V1}/rate-limits", headers=admin)).status_code == 200
+
+
 async def test_a_team_admin_and_scopes(
     client: httpx2.AsyncClient, admin: dict[str, str], world: World, seed: Seed
 ) -> None:
