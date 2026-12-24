@@ -11,6 +11,7 @@ import secrets
 import signal
 import sys
 from contextlib import contextmanager
+from functools import partial
 from typing import TYPE_CHECKING, NoReturn, override
 
 import anyio
@@ -27,6 +28,7 @@ from tallygate.config.types import UnreadableSecretError
 from tallygate.controlplane.announce import TIMEOUT_SECONDS, RedisAnnouncer, nobody
 from tallygate.controlplane.app import create_app
 from tallygate.controlplane.context import Services
+from tallygate.controlplane.files import watch_files
 from tallygate.controlplane.internal import InternalServices, create_internal_app
 from tallygate.controlplane.settings import ControlplaneSettings
 from tallygate.core.clock import SystemClock
@@ -69,25 +71,34 @@ def _engine(settings: ControlplaneSettings) -> AsyncEngine:
     return connect(settings.database_url.get_secret_value())
 
 
-def build_app(
+def build_services(
     settings: ControlplaneSettings,
     engine: AsyncEngine,
     announce: Callable[[], Awaitable[None]] = nobody,
-) -> FastAPI:
-    """The admin API, with its secrets read from where the settings say."""
+) -> Services:
+    """What the admin API and the config files' loader need, with the secrets read from where
+    the settings say."""
     try:
         pepper = tokens.Pepper.load(settings.pepper)
         keyring = crypto.Keyring.load(settings.kek)
     except (tokens.PepperError, crypto.KeyringError, UnreadableSecretError) as error:
         _fail(str(error))
-    services = Services(
+    return Services(
         transaction=engine.begin,
         pepper=pepper,
         keyring=keyring,
         settings=settings,
         announce=announce,
     )
-    return create_app(services)
+
+
+def build_app(
+    settings: ControlplaneSettings,
+    engine: AsyncEngine,
+    announce: Callable[[], Awaitable[None]] = nobody,
+) -> FastAPI:
+    """The admin API, with its secrets read from where the settings say."""
+    return create_app(build_services(settings, engine, announce))
 
 
 def build_internal_app(settings: ControlplaneSettings, engine: AsyncEngine) -> Starlette:
@@ -150,14 +161,27 @@ def controlplane() -> None:
             socket_timeout=TIMEOUT_SECONDS,
         )
     announce = nobody if client is None else RedisAnnouncer(client)
-    admin = _server(build_app(settings, engine, announce), settings.host, settings.port)
+    services = build_services(settings, engine, announce)
+    admin = _server(create_app(services), settings.host, settings.port)
     internal = _server(
         build_internal_app(settings, engine), settings.internal_host, settings.internal_port
     )
 
     async def run() -> None:
         try:
-            await serve_together(admin, internal)
+            async with anyio.create_task_group() as group:
+                if settings.config_dir is not None:
+                    group.start_soon(
+                        partial(
+                            watch_files,
+                            services,
+                            settings.config_dir,
+                            prune=settings.config_prune,
+                            every_seconds=settings.config_poll_seconds,
+                        )
+                    )
+                await serve_together(admin, internal)
+                group.cancel_scope.cancel()
         finally:
             if client is not None:
                 await client.aclose()

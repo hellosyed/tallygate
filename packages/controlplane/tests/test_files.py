@@ -5,23 +5,27 @@ from __future__ import annotations
 import dataclasses
 import shutil
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import anyio
 import pytest
 
 from tallygate.config import crypto, tokens
 from tallygate.config.crypto import Keyring, generate_key
 from tallygate.config.directory import read_config_files
-from tallygate.controlplane.files import LoadError, load_once
+from tallygate.controlplane.files import LoadError, load_once, watch_files
 from tallygate.controlplane.snapshots import compile_config, every
 from tallygate.store import records
+from tallygate.store.database import connect
 from tallygate.store.repositories import OrgScope
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable
     from uuid import UUID
 
-    from sqlalchemy.ext.asyncio import AsyncConnection
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
     from tallygate.controlplane.context import Services
 
@@ -352,3 +356,74 @@ async def test_alert_sinks_are_skipped(
 async def test_before_bootstrap_there_is_nothing_to_load(services: Services, config: Path) -> None:
     write(config, TEAM)
     assert await load_once(services, read_config_files(config), prune=False) is None
+
+
+@dataclasses.dataclass
+class Committed:
+    """A store whose transactions commit, as the watcher's own do in production."""
+
+    engine: AsyncEngine
+    org: UUID
+    services: Services
+    told: int = 0
+
+    async def announce(self) -> None:
+        self.told += 1
+
+
+@pytest.fixture
+async def committed(engine: AsyncEngine, services: Services) -> AsyncIterator[Committed]:
+    guarded = connect(engine.url.render_as_string(hide_password=False))
+    org_id = services.ids.new()
+    async with guarded.begin() as opened:
+        await OrgScope(opened, org_id).organization.add(
+            records.Organization(id=org_id, name="Acme", slug="acme")
+        )
+    found = Committed(guarded, org_id, services)
+    found.services = dataclasses.replace(
+        services, transaction=guarded.begin, announce=found.announce
+    )
+    yield found
+    await guarded.dispose()
+
+
+async def until(check: Callable[[], bool]) -> None:
+    with anyio.fail_after(10):
+        while not check():  # noqa: ASYNC110 - it polls state that another task changes.
+            await anyio.sleep(0.02)
+
+
+async def test_the_watcher_loads_changes_and_retries_what_failed(
+    committed: Committed, config: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A failure can clear without a change to the files, so it is tried again at every check."""
+    write(config, TEAM + PROJECT)
+    watch = partial(watch_files, committed.services, config, prune=False, every_seconds=0.02)
+    async with anyio.create_task_group() as group:
+        group.start_soon(watch)
+        await until(lambda: committed.told == 1)
+        async with committed.engine.begin() as opened:
+            [project] = await OrgScope(opened, committed.org).projects.list()
+            issued = tokens.issue("gateway key")
+            blocking = await OrgScope(opened, committed.org).api_keys.add(
+                records.ApiKey(
+                    id=committed.services.ids.new(),
+                    project_id=project.id,
+                    name="app",
+                    prefix=issued.prefix,
+                    secret_hmac=committed.services.pepper.digest("gateway key", issued.secret),
+                )
+            )
+        write(config, TEAM)
+        await until(lambda: "still has 1 active" in caplog.text)
+        await anyio.sleep(0.2)
+        assert committed.told == 1
+        assert caplog.text.count("still has 1 active") == 1, "logged once, not at every check"
+        async with committed.engine.begin() as opened:
+            await OrgScope(opened, committed.org).api_keys.delete(blocking.id)
+        await until(lambda: committed.told == 2)
+        await anyio.sleep(0.2)
+        assert committed.told == 2, "no announcement while nothing changes"
+        group.cancel_scope.cancel()
+    async with committed.engine.begin() as opened:
+        assert await OrgScope(opened, committed.org).projects.list() == []

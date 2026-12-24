@@ -187,6 +187,29 @@ Team admins manage the limits and budgets of their team, its projects and their 
 
 A limit or budget on a key is meant to apply to the keys rotated from it too, so that rotating a key does not lift its limits. The gateway will apply this when it loads keys from the control plane.
 
+## Config from files
+
+Instead of through the API, the config can come from a directory of [config documents](../reference/config-documents.md), for example one that Argo CD or a Kubernetes ConfigMap keeps in step with git. Point the control plane at it:
+
+```bash
+TALLYGATE_CONTROLPLANE_CONFIG_DIR=/etc/tallygate/config tallygate controlplane
+```
+
+- Every `.yaml` and `.yml` file under the directory is read. Names that start with a dot are skipped.
+- The control plane loads the files into its store at start, and again whenever they change. It checks every 10 seconds, or `TALLYGATE_CONTROLPLANE_CONFIG_POLL_SECONDS`.
+- A load is checked as the API checks the same changes, and applied in full or not at all. What the files and the store agree on is left alone.
+- Each change is in the audit log, with `system` as the actor.
+- A credential's secret is read from the environment variable or file that its `valueFrom` names. It is encrypted again only when it changes.
+- In this mode the API reads teams, projects, credentials, providers, deployments, routes, policies, rate limits and budgets, and refuses to change them, with `409 managed_by_files`.
+- Gateway keys, team members, users and admin tokens are not in the files, so they are still managed through the API.
+- `AlertSink` documents are read but not used yet.
+
+If the files cannot be loaded, the control plane logs why, keeps what it has, and tries again at each check. It keeps serving all the same, so keys can still be revoked. A directory that is missing or has no documents is refused, rather than taken to mean "delete everything".
+
+When a project is gone from the files but still has gateway keys, including revoked ones, the load is refused and the log names the project. Set `TALLYGATE_CONTROLPLANE_CONFIG_PRUNE=true` to delete the keys with the project. A deleted key cannot be brought back. A team that is gone from the files takes its members and admin tokens with it.
+
+Whoever can change the files has an organisation admin's power: they choose which secrets the control plane reads, and where providers send requests. Protect the directory, and the repository it comes from, as you would an admin account. [ADR 0022](../adr/0022-config-from-files.md) has the details.
+
 ## Audit log
 
 Every change made through the API, and every sign-in, is in the audit log, with who made it, from which address, and the values before and after. Secrets are never in it. Organisation admins read it with `GET /admin/v1/audit-events`, oldest first, a page at a time:

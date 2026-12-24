@@ -11,15 +11,18 @@ import secrets
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
+import httpx2
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from tallygate.config import crypto, tokens
-from tallygate.controlplane.context import CSRF_HEADER
+from tallygate.controlplane.app import create_app
+from tallygate.controlplane.context import CSRF_HEADER, Services
 from tallygate.controlplane.roles import (
     CATALOGUE,
+    FILE_KINDS,
     ROLES,
     TEAM_KINDS,
     Access,
@@ -35,16 +38,18 @@ from tallygate.store.guard import ORG_OPTION
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
     from uuid import UUID
 
-    import httpx2
     from fastapi import FastAPI
     from fastapi.dependencies.models import Dependant
     from sqlalchemy.ext.asyncio import AsyncConnection
 
     from .conftest import Seed, World
 
-from .conftest import encodings
+from .conftest import BASE_URL, encodings, settings
+
+CONFLICT = 409
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -667,6 +672,28 @@ async def audit_count(connection: AsyncConnection, org: UUID) -> int:
 async def test_the_matrix(
     app: FastAPI, client: httpx2.AsyncClient, cast: Cast, connection: AsyncConnection
 ) -> None:
+    await run_the_matrix(app, client, cast, connection, from_files=False)
+
+
+async def test_the_matrix_in_file_mode(
+    services: Services, cast: Cast, connection: AsyncConnection, tmp_path: Path
+) -> None:
+    """What the config files hold is read, and changed nowhere; the rest works as before."""
+    app = create_app(replace(services, settings=settings(config_dir=tmp_path)))
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url=BASE_URL
+    ) as client:
+        await run_the_matrix(app, client, cast, connection, from_files=True)
+
+
+async def run_the_matrix(
+    app: FastAPI,
+    client: httpx2.AsyncClient,
+    cast: Cast,
+    connection: AsyncConnection,
+    *,
+    from_files: bool,
+) -> None:
     cells = 0
     for endpoint in endpoints(app):
         rule, method = endpoint.rule, endpoint.method
@@ -688,6 +715,8 @@ async def test_the_matrix(
                     json=call.body(cast) if call.body else None,
                 )
                 status = expected(who, rule, call)
+                if from_files and status is None and rule.action == "write":
+                    status = CONFLICT if rule.kind in FILE_KINDS else None
                 label = f"{method} {endpoint.path} as {who.label}: {answer.text}"
                 leaked = [secret for secret in cast.material if secret in answer.text]
                 assert not leaked, label
@@ -701,6 +730,8 @@ async def test_the_matrix(
                     assert events == (1 if rule.action == "write" else 0), label
                 else:
                     assert answer.status_code == status, label
+                    if status == CONFLICT:
+                        assert answer.json()["error"]["type"] == "managed_by_files", label
                 await cell.rollback()
             cells += 1
     variants = sum(len(c) if isinstance(c, list) else 1 for c in CALLS.values())

@@ -72,6 +72,15 @@ class ControlplaneSettings(BaseSettings):
     """How long a rotated gateway key keeps working, unless the request says otherwise."""
     secure_cookies: bool = True
     """Send the session cookie over HTTPS only. Turn off only for a local test without TLS."""
+    config_dir: Path | None = None
+    """File mode: load the config from the YAML documents in this directory, and check it for
+    changes. The admin API then only reads teams, projects, credentials, providers,
+    deployments, routes, policies, rate limits and budgets. See ADR 0022."""
+    config_poll_seconds: PositiveInt = 10
+    """In file mode: how often to check the directory for changes."""
+    config_prune: bool = False
+    """In file mode: when a project is gone from the files, delete its gateway keys with it.
+    Without this, such a load is refused, because a deleted key cannot be brought back."""
 
     @property
     def pepper(self) -> SecretSource:
