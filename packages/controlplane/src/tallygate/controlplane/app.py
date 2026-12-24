@@ -6,7 +6,17 @@ from typing import Final
 
 from fastapi import APIRouter, FastAPI
 
-from tallygate.controlplane import audit_events, auth, errors, org, projects, teams, users
+from tallygate.controlplane import (
+    admin_tokens,
+    audit_events,
+    auth,
+    errors,
+    keys,
+    org,
+    projects,
+    teams,
+    users,
+)
 from tallygate.controlplane.context import Services
 
 PREFIX: Final = "/admin/v1"
@@ -23,7 +33,15 @@ def create_app(services: Services) -> FastAPI:
     app.state.services = services
     errors.install(app)
     api = APIRouter(prefix=PREFIX)
-    for router in (auth.router, org.router, users.router, teams.router, projects.router):
+    for router in (
+        auth.router,
+        org.router,
+        users.router,
+        teams.router,
+        projects.router,
+        keys.router,
+        admin_tokens.router,
+    ):
         api.include_router(router)
     api.include_router(audit_events.router)
     app.include_router(api)
