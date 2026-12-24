@@ -26,6 +26,9 @@ The process that serves the admin API, started with `tallygate controlplane`.
 | `TALLYGATE_CONTROLPLANE_DATABASE_URL` | string | required | Where Postgres is, as `postgresql+asyncpg://user:password@host:port/database`. |
 | `TALLYGATE_CONTROLPLANE_HOST` | string | `127.0.0.1` | The address to listen on. |
 | `TALLYGATE_CONTROLPLANE_PORT` | integer, 1 or more | `8081` | The port to listen on. |
+| `TALLYGATE_CONTROLPLANE_INTERNAL_HOST` | string | `127.0.0.1` | The address of the internal API, which gateways fetch snapshots from. Gateways in other containers or machines need it on an address they can reach, such as `0.0.0.0`. |
+| `TALLYGATE_CONTROLPLANE_INTERNAL_PORT` | integer, 1 or more | `8082` | The port of the internal API. |
+| `TALLYGATE_CONTROLPLANE_INTERNAL_SECRET_FILE` | string or nothing | `null` | A file with the internal secrets, newest first, shared with every gateway. Without it, they are read from `TALLYGATE_INTERNAL_SECRET`. |
 | `TALLYGATE_CONTROLPLANE_PEPPER_FILE` | string or nothing | `null` | A file with the pepper. Without it, the pepper is read from `TALLYGATE_PEPPER`. |
 | `TALLYGATE_CONTROLPLANE_KEK_FILE` | string or nothing | `null` | A file with the key-encryption keys, newest first. Without it, they are read from `TALLYGATE_KEK`. |
 | `TALLYGATE_CONTROLPLANE_SESSION_HOURS` | integer, 1 or more | `8` | How long a session lasts at most. |
