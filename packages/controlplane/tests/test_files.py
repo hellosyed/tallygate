@@ -427,3 +427,51 @@ async def test_the_watcher_loads_changes_and_retries_what_failed(
         group.cancel_scope.cancel()
     async with committed.engine.begin() as opened:
         assert await OrgScope(opened, committed.org).projects.list() == []
+
+
+async def test_a_policy_with_bindings_in_any_order_settles(
+    services: Services, connection: AsyncConnection, org: UUID, config: Path
+) -> None:
+    """The store keeps bindings in an order of its own; loading again must not see a change."""
+    policy = doc(
+        "Policy",
+        "pii",
+        "{plugin: pii, config: {}, bindings: "
+        "[{scope: {project: app}}, {scope: {org: true}}, {scope: {team: search}}]}",
+    )
+    write(config, TEAM + PROJECT + policy)
+    await load(services, config)
+    first = await state(connection, org)
+    write(config, "# again\n", "notes.yaml")
+    assert await load(services, config) == 0
+    assert await state(connection, org) == first
+
+
+async def test_alert_sinks_are_not_reported_by_a_load_that_fails(
+    services: Services, org: UUID, config: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    sink = doc("AlertSink", "mail", "{type: email, to: [ops@acme.example]}")
+    inside = doc("Provider", "inside", "{type: openai_compatible, baseUrl: 'http://10.0.0.1'}")
+    write(config, sink + inside)
+    with pytest.raises(LoadError):
+        await load(services, config)
+    assert "AlertSink" not in caplog.text
+
+
+async def test_the_watcher_reports_a_problem_again_after_the_files_were_fixed(
+    committed: Committed, config: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    write(config, TEAM)
+    watch = partial(watch_files, committed.services, config, prune=False, every_seconds=0.02)
+    complaint = "cannot load the config files"
+    async with anyio.create_task_group() as group:
+        group.start_soon(watch)
+        await until(lambda: committed.told == 1)
+        write(config, "kind: [Team\n", "broken.yaml")
+        await until(lambda: caplog.text.count(complaint) == 1)
+        (config / "broken.yaml").unlink()
+        await anyio.sleep(0.2)
+        write(config, "kind: [Team\n", "broken.yaml")
+        await until(lambda: caplog.text.count(complaint) == 2)
+        group.cancel_scope.cancel()
+    assert committed.told == 1

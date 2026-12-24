@@ -204,7 +204,13 @@ TALLYGATE_CONTROLPLANE_CONFIG_DIR=/etc/tallygate/config tallygate controlplane
 - Gateway keys, team members, users and admin tokens are not in the files, so they are still managed through the API.
 - `AlertSink` documents are read but not used yet.
 
+The first load makes the store match the files: whatever the store has of these kinds and the files do not is deleted. To move an installation to file mode, write its current config into the files first.
+
+A rate limit, budget or policy on a key, `{"key": "<prefix>"}`, can only be loaded once that key exists, and keys are made through the API. In a new installation, load the files without it, make the key, then add it.
+
 If the files cannot be loaded, the control plane logs why, keeps what it has, and tries again at each check. It keeps serving all the same, so keys can still be revoked. A directory that is missing or has no documents is refused, rather than taken to mean "delete everything".
+
+With several control planes, give them the same files. While a rollout leaves them with different files, the last one to load wins, and the others load again only when their own files change.
 
 When a project is gone from the files but still has gateway keys, including revoked ones, the load is refused and the log names the project. Set `TALLYGATE_CONTROLPLANE_CONFIG_PRUNE=true` to delete the keys with the project. A deleted key cannot be brought back. A team that is gone from the files takes its members and admin tokens with it.
 
