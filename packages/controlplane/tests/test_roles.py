@@ -1,0 +1,267 @@
+"""Every endpoint, called as every role, from inside and outside the owning team (ADR 0019).
+
+The endpoints come from the app itself, so a new one without a rule, or without an entry in
+`CALLS`, fails here. The expected answers are worked out from `ROLES` by `expected` below, which
+does not use the code that enforces the rules.
+"""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+import pytest
+from fastapi.routing import APIRoute, iter_route_contexts
+from sqlalchemy import func, select
+
+from tallygate.controlplane.context import CSRF_HEADER
+from tallygate.controlplane.roles import (
+    CATALOGUE,
+    ROLES,
+    TEAM_KINDS,
+    Access,
+    Action,
+    Allow,
+    Anyone,
+    Kind,
+    Myself,
+    allow,
+)
+from tallygate.store import records, schema
+from tallygate.store.guard import ORG_OPTION
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from uuid import UUID
+
+    import httpx2
+    from fastapi import FastAPI
+    from fastapi.dependencies.models import Dependant
+    from sqlalchemy.ext.asyncio import AsyncConnection
+
+    from .conftest import Seed, World
+
+pytestmark = [pytest.mark.integration, pytest.mark.anyio]
+
+type Where = Literal["own team", "other team", "no team", "org"]
+
+
+@dataclass(frozen=True)
+class Who:
+    """A caller in the matrix."""
+
+    label: str
+    headers: dict[str, str]
+    org_admin: bool = False
+    role: str | None = None
+    where: Where = "no team"
+    """Where the caller's role is, relative to the team that owns the resources."""
+
+
+@dataclass(frozen=True)
+class Call:
+    """How to call one endpoint on a resource of team A, or of the organisation."""
+
+    team: Literal["a"] | None
+    body: Callable[[Cast], dict[str, object]] | None = None
+    path: Callable[[Cast], dict[str, str]] | None = None
+
+
+@dataclass
+class Cast:
+    """Two teams and somebody in every role, signed in or with a token."""
+
+    world: World
+    team_a: records.Team
+    team_b: records.Team
+    callers: list[Who]
+
+
+CALLS: dict[tuple[str, str], Call] = {
+    ("GET", "/admin/v1/audit-events"): Call(team=None),
+}
+"""One entry for every endpoint that has an `Allow` rule."""
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    method: str
+    path: str
+    rule: Allow | Anyone | Myself
+
+
+def rule_of(label: str, dependant: Dependant) -> Allow | Anyone | Myself:
+    found = []
+    pending = [dependant]
+    while pending:
+        current = pending.pop()
+        if isinstance(current.call, (Allow, Anyone, Myself)):
+            found.append(current.call)
+        pending.extend(current.dependencies)
+    assert len(found) == 1, f"{label} has rules {found}"
+    return found[0]
+
+
+def endpoints(app: FastAPI) -> list[Endpoint]:
+    """Every endpoint of the API, with its full path."""
+    found = []
+    for context in iter_route_contexts(app.routes):
+        if not isinstance(context.route, APIRoute):
+            continue
+        assert context.path is not None
+        for method in sorted(context.methods or ()):
+            label = f"{method} {context.path}"
+            found.append(Endpoint(method, context.path, rule_of(label, context.route.dependant)))
+    return found
+
+
+async def test_every_endpoint_has_one_rule(app: FastAPI) -> None:
+    assert len(endpoints(app)) >= 4
+
+
+async def test_every_endpoint_with_a_rule_is_in_the_matrix(app: FastAPI) -> None:
+    ruled = {(e.method, e.path) for e in endpoints(app) if isinstance(e.rule, Allow)}
+    assert ruled == set(CALLS)
+
+
+def expected(who: Who, rule: Allow, team: Literal["a"] | None) -> int | None:
+    """The status the caller should get: `None` for success, else 401, 403 or 404."""
+    if not who.headers:
+        return 401
+    if who.org_admin or (rule.action == "read" and rule.kind in CATALOGUE):
+        return None
+    if team is None or rule.kind not in TEAM_KINDS:
+        return 403
+    if who.where != "own team" or who.role is None:
+        return 404
+    return None if (rule.action, rule.kind) in ROLES[who.role] else 403
+
+
+async def sign_in(client: httpx2.AsyncClient, email: str, password: str) -> dict[str, str]:
+    answer = await client.post("/admin/v1/auth/login", json={"email": email, "password": password})
+    assert answer.status_code == 200, answer.text
+    cookie = answer.headers["set-cookie"].split(";")[0]
+    client.cookies.clear()
+    return {"cookie": cookie, CSRF_HEADER: answer.json()["csrfToken"]}
+
+
+@pytest.fixture
+async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
+    org = world.org.id
+    scope = seed.scope(org)
+    team_a = world.team
+    team_b = await scope.teams.add(records.Team(id=seed.services.ids.new(), name="billing"))
+    callers = [
+        Who("nobody signed in", {}),
+        Who("org admin", await sign_in(client, world.admin.email, world.password), org_admin=True),
+    ]
+    issued, _ = await seed.token(org)
+    callers.append(Who("org admin token", {"authorization": f"Bearer {issued.text}"}, True))
+
+    loner_password = secrets.token_urlsafe(16)
+    await seed.user(org, "loner@acme.example", password=loner_password)
+    callers.append(
+        Who("user in no team", await sign_in(client, "loner@acme.example", loner_password))
+    )
+
+    for role in ROLES:
+        places: tuple[tuple[records.Team, Where], ...] = (
+            (team_a, "own team"),
+            (team_b, "other team"),
+        )
+        for team, where in places:
+            password = secrets.token_urlsafe(16)
+            email = f"{role}-{team.name}@acme.example"
+            user = await seed.user(org, email, password=password)
+            await scope.memberships.add(
+                records.Membership(team_id=team.id, user_id=user.id, role=role)
+            )
+            headers = await sign_in(client, email, password)
+            callers.append(Who(f"{role} of {where}", headers, role=role, where=where))
+            issued, _ = await seed.token(org, role=role, team_id=team.id)
+            bearer = {"authorization": f"Bearer {issued.text}"}
+            callers.append(Who(f"{role} token of {where}", bearer, role=role, where=where))
+    return Cast(world, team_a, team_b, callers)
+
+
+async def audit_count(connection: AsyncConnection, org: UUID) -> int:
+    statement = (
+        select(func.count())
+        .select_from(schema.audit_events)
+        .where(schema.audit_events.c.org_id == org)
+    )
+    result = await connection.execute(statement, execution_options={ORG_OPTION: org})
+    return int(result.scalar_one())
+
+
+async def test_the_matrix(
+    app: FastAPI, client: httpx2.AsyncClient, cast: Cast, connection: AsyncConnection
+) -> None:
+    cells = 0
+    for endpoint in endpoints(app):
+        rule, method = endpoint.rule, endpoint.method
+        if not isinstance(rule, Allow):
+            continue
+        call = CALLS[method, endpoint.path]
+        path = endpoint.path.format(**(call.path(cast) if call.path else {}))
+        for who in cast.callers:
+            async with connection.begin_nested() as cell:
+                before = await audit_count(connection, cast.world.org.id)
+                answer = await client.request(
+                    method,
+                    path,
+                    headers=who.headers,
+                    json=call.body(cast) if call.body else None,
+                )
+                status = expected(who, rule, call.team)
+                label = f"{method} {endpoint.path} as {who.label}: {answer.text}"
+                if status is None:
+                    assert answer.status_code < 400, label
+                    events = await audit_count(connection, cast.world.org.id) - before
+                    assert events == (1 if rule.action == "write" else 0), label
+                else:
+                    assert answer.status_code == status, label
+                await cell.rollback()
+            cells += 1
+    assert cells >= len(CALLS) * len(cast.callers)
+
+
+async def test_signing_in_needs_nobody_and_me_needs_somebody(
+    client: httpx2.AsyncClient, cast: Cast
+) -> None:
+    for who in cast.callers:
+        answer = await client.get("/admin/v1/auth/me", headers=who.headers)
+        assert answer.status_code == (200 if who.headers else 401), who.label
+
+
+async def test_by_hand(client: httpx2.AsyncClient, cast: Cast) -> None:
+    """A few cells written out, without `expected`."""
+    by_label = {who.label: who.headers for who in cast.callers}
+    url = "/admin/v1/audit-events"
+    assert (await client.get(url, headers=by_label["org admin"])).status_code == 200
+    assert (await client.get(url, headers=by_label["org admin token"])).status_code == 200
+    assert (await client.get(url, headers=by_label["admin of own team"])).status_code == 403
+    assert (await client.get(url, headers=by_label["viewer token of own team"])).status_code == 403
+    assert (await client.get(url, headers={})).status_code == 401
+
+
+@pytest.mark.parametrize("mistake", ["no team check", "no audit event", "two audit events"])
+async def test_a_handler_that_skips_a_step_fails(
+    app: FastAPI, client: httpx2.AsyncClient, cast: Cast, mistake: str
+) -> None:
+    kind: Kind = "teams"
+    action: Action = "read" if mistake == "no team check" else "write"
+
+    # A default, not `Annotated`: the annotation is read as text, without this function's names.
+    async def handler(access: Access = allow(action, kind)) -> dict[str, str]:  # type: ignore[assignment]  # noqa: B008
+        if mistake != "no team check":
+            access.check(cast.team_a.id)
+        for _ in range(2 if mistake == "two audit events" else 0):
+            await access.record("update team", ("team", cast.team_a.id))
+        return {}
+
+    app.add_api_route("/admin/v1/broken", handler, methods=["POST"])
+    admin = next(who for who in cast.callers if who.label == "org admin")
+    with pytest.raises(RuntimeError, match=r"never checked|audit events"):
+        await client.post("/admin/v1/broken", headers=admin.headers)

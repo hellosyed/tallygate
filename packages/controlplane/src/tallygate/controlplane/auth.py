@@ -10,7 +10,7 @@ from uuid import UUID
 import anyio.to_thread
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Request, Response, params
 from fastapi.responses import JSONResponse
 from pydantic import Field, SecretStr
 
@@ -27,6 +27,7 @@ from tallygate.controlplane.context import (
 )
 from tallygate.controlplane.errors import ApiError, error_response
 from tallygate.controlplane.models import ApiModel
+from tallygate.controlplane.roles import Anyone, Myself
 from tallygate.store import lookups, records
 from tallygate.store.repositories import OrgScope
 
@@ -102,7 +103,11 @@ async def _count_failure(
         await log.record(("system", None), "lock", ("user", user.id))
 
 
-@router.post("/login", responses={401: {"description": "Wrong email address or password"}})
+@router.post(
+    "/login",
+    dependencies=[params.Depends(Anyone())],
+    responses={401: {"description": "Wrong email address or password"}},
+)
 async def sign_in(
     body: SignIn, request: Request, opened: Connection, found: ServicesDep
 ) -> Response:
@@ -156,7 +161,7 @@ async def sign_in(
     return response
 
 
-@router.post("/logout", status_code=204)
+@router.post("/logout", status_code=204, dependencies=[params.Depends(Myself())])
 async def sign_out(
     caller: Caller, request: Request, opened: Connection, found: ServicesDep
 ) -> Response:
@@ -178,7 +183,7 @@ async def sign_out(
     return response
 
 
-@router.get("/me")
+@router.get("/me", dependencies=[params.Depends(Myself())])
 async def me(caller: Caller, request: Request, opened: Connection, found: ServicesDep) -> Me:
     """Who is calling, with the CSRF token of a session."""
     scope = OrgScope(opened, caller.org)

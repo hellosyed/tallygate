@@ -48,3 +48,29 @@ One way to make a pepper:
 ```bash
 python3 -c 'import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())'
 ```
+
+## Roles
+
+An organisation admin may do everything. Everyone else has a role in each of their teams, and an admin token has one role in one team:
+
+| Role | What it allows in its team |
+| --- | --- |
+| `admin` | Manage the team, its members, projects and gateway keys, and the rate limits and budgets of the team, its projects and keys. |
+| `member` | Read the team, its members and projects. Create, rotate and revoke gateway keys. |
+| `viewer` | Read the team, its members, projects and gateway keys. |
+| `billing` | Read the team and its budgets. |
+
+Everyone signed in can read the providers, deployments and routes, to choose which routes a key may use. Credentials, admin tokens, users, organisation settings and the audit log are for organisation admins only.
+
+A resource in a team you are not in answers `404`, as if it did not exist. A resource you can see but not change answers `403`.
+
+## Audit log
+
+Every change made through the API, and every sign-in, is in the audit log, with who made it, from which address, and the values before and after. Secrets are never in it. Organisation admins read it with `GET /admin/v1/audit-events`, oldest first, a page at a time:
+
+```bash
+curl -H "authorization: Bearer $TALLYGATE_ADMIN_TOKEN" \
+  'https://tallygate.example.com/admin/v1/audit-events?limit=100'
+```
+
+Pass the `nextCursor` of one page as `cursor` to get the next.
