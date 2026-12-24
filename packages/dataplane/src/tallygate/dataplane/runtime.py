@@ -61,6 +61,8 @@ class Runtime:
     loaded_at: datetime
     version: int | None = None
     sha256: str | None = None
+    authenticated: bool = True
+    """Whether requests need a gateway key. Only the temporary YAML file serves without."""
     adapters: dict[str, ProviderAdapter] = field(default_factory=dict)
     """By provider name, made when the runtime is first used."""
 

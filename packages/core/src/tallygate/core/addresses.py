@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
 
 type Resolver = Callable[[str, int], Awaitable[list[str]]]
@@ -96,3 +96,44 @@ def _unwrap(ip: IPv4Address | IPv6Address) -> IPv4Address | IPv6Address:
         if ip in _NAT64:
             return IPv4Address(int(ip) & 0xFFFF_FFFF)
     return ip
+
+
+type Address = IPv4Address | IPv6Address
+type Network = IPv4Network | IPv6Network
+
+
+def client_address(
+    peer: str | None, forwarded: Sequence[str], trusted: Sequence[Network]
+) -> Address | None:
+    """The address of a client, from the peer's address and its `X-Forwarded-For` headers.
+
+    It is the peer's address, unless the peer is one of the `trusted` proxies. Then
+    `X-Forwarded-For` is read from the right, past the trusted proxies, to the first address
+    that is not one: everything to the left of it could have been written by the client.
+    """
+    if peer is None:
+        return None
+    found = _parse(peer)
+    if found is None or not _trusted(found, trusted):
+        return found
+    hops = [hop for value in forwarded for hop in value.split(",")]
+    for hop in reversed(hops):
+        address = _parse(hop)
+        if address is None:
+            # Something the proxies did not write: stop at the last address they vouch for.
+            return found
+        found = address
+        if not _trusted(address, trusted):
+            return address
+    return found
+
+
+def _parse(text: str) -> Address | None:
+    try:
+        return ip_address(text.strip())
+    except ValueError:
+        return None
+
+
+def _trusted(address: Address, trusted: Sequence[Network]) -> bool:
+    return any(address.version == network.version and address in network for network in trusted)

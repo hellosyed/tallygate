@@ -14,9 +14,11 @@ The process that serves `/v1/*`, started with `tallygate dataplane`.
 | `TALLYGATE_DATAPLANE_SNAPSHOT_FILE` | string or nothing | `null` | Where to keep the last good snapshot, so that the gateway can start while the control plane is down. Without it, it cannot. |
 | `TALLYGATE_DATAPLANE_POLL_SECONDS` | number, 1 to 300 | `10` | How often to ask the control plane for a new snapshot. |
 | `TALLYGATE_DATAPLANE_INTERNAL_SECRET_FILE` | string or nothing | `null` | A file with the internal secrets that the control plane has, newest first. Without it, they are read from `TALLYGATE_INTERNAL_SECRET`. |
+| `TALLYGATE_DATAPLANE_PEPPER_FILE` | string or nothing | `null` | A file with the control plane's pepper, to check gateway keys. Without it, it is read from `TALLYGATE_PEPPER`. |
+| `TALLYGATE_DATAPLANE_TRUSTED_PROXIES` | array | `[]` | Proxies in front of the gateway, such as `10.0.0.0/8`. Only for a request from one of these is `X-Forwarded-For` read to find the client's address, which keys with an address allowlist are checked against. By default nobody is trusted. |
 | `TALLYGATE_DATAPLANE_KEK_FILE` | string or nothing | `null` | A file with the key-encryption keys, newest first, to decrypt provider credentials. Without it, they are read from `TALLYGATE_KEK`. |
 | `TALLYGATE_DATAPLANE_CONFIG_FILE` | string or nothing | `null` | Temporary: a YAML file with the providers, deployments and routes to serve, read once at the start, instead of a control plane. Requests are not authenticated in this mode. |
-| `TALLYGATE_DATAPLANE_HOST` | string | `127.0.0.1` | The address to listen on. There is no authentication yet, so only this machine can connect unless you change it. |
+| `TALLYGATE_DATAPLANE_HOST` | string | `127.0.0.1` | The address to listen on. With a YAML file there is no authentication, so only this machine can connect unless you change it. |
 | `TALLYGATE_DATAPLANE_PORT` | integer, 1 or more | `8080` | The port to listen on. |
 | `TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS` | boolean | `false` | Allow providers at private addresses, such as a model server in the same network. Link-local and cloud metadata addresses are refused either way. |
 | `TALLYGATE_DATAPLANE_MAX_REQUEST_BYTES` | integer, 1 or more | `33554432` | The largest request body to accept. Larger ones get a 413 error. |

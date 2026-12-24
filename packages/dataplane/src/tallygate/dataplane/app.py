@@ -27,6 +27,7 @@ from tallygate.core.openai.base import to_json
 from tallygate.core.openai.chat import ChatCompletionRequest
 from tallygate.core.openai.embeddings import EmbeddingRequest
 from tallygate.core.openai.models import Model, ModelList
+from tallygate.dataplane.auth import check_route, may_use
 from tallygate.dataplane.parsing import parse_request
 from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
@@ -41,8 +42,10 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from tallygate.config.documents import Capability
+    from tallygate.config.snapshot import SnapshotKey
     from tallygate.core.clock import Clock
-    from tallygate.dataplane.runtime import Current, Target
+    from tallygate.dataplane.auth import Authenticator, Use
+    from tallygate.dataplane.runtime import Current, Runtime, Target
 
 DROPPED_PARAMS = "x-tallygate-dropped-params"
 """A response header with the parameters that the model does not take (ADR 0009)."""
@@ -59,9 +62,11 @@ class Dataplane:
         max_request_bytes: int,
         clock: Clock | None = None,
         lifespan: Callable[[], AbstractAsyncContextManager[None]] | None = None,
+        authenticator: Authenticator | None = None,
     ) -> None:
         clock = clock or SystemClock()
         self._current = current
+        self._auth = authenticator
         self._max_request_bytes = max_request_bytes
         self._ids = IdGenerator(clock)
         self._background = lifespan
@@ -110,10 +115,14 @@ class Dataplane:
         return _json(b'{"status":"ok"}')
 
     async def _chat(self, request: Request) -> ASGIApp:
-        body = await self._body(request)
-        asked = await offload(lambda: parse_request(ChatCompletionRequest, body), size=len(body))
         async with AsyncExitStack() as stack:
             runtime = await stack.enter_async_context(self._current.lease())
+            key = self._caller(runtime, request, "chat")
+            body = await self._body(request)
+            asked = await offload(
+                lambda: parse_request(ChatCompletionRequest, body), size=len(body)
+            )
+            check_route(key, asked.model)
             target = _with(runtime.target(asked.model), "chat", asked.model)
             asked, dropped = apply_support(asked, target.param_support)
             headers = {DROPPED_PARAMS: _names(dropped)} if dropped else {}
@@ -131,23 +140,34 @@ class Dataplane:
         return response
 
     async def _embeddings(self, request: Request) -> Response:
-        body = await self._body(request)
-        asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
         async with self._current.lease() as runtime:
+            key = self._caller(runtime, request, "embeddings")
+            body = await self._body(request)
+            asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
+            check_route(key, asked.model)
             target = _with(runtime.target(asked.model), "embeddings", asked.model)
             adapter = self._current.adapter(runtime, target)
             async with until_disconnect(request.receive):
                 answer = await adapter.embed(asked, target.deployment, size=len(body))
         return _json(answer.body)
 
-    async def _models(self, _: Request) -> Response:
+    async def _models(self, request: Request) -> Response:
         async with self._current.lease() as runtime:
+            key = self._caller(runtime, request, "models:read")
             created = int(runtime.loaded_at.timestamp())
             models = [
                 Model(id=alias, object="model", created=created, owned_by="tallygate")
                 for alias in sorted(runtime.targets)
+                if may_use(key, alias)
             ]
         return _json(to_json(ModelList(object="list", data=models)))
+
+    def _caller(self, runtime: Runtime, request: Request, use: Use) -> SnapshotKey | None:
+        if self._auth is None:
+            if runtime.authenticated:
+                raise GatewayError("The gateway cannot check keys.")
+            return None
+        return self._auth.check(runtime, request, use)
 
     async def _body(self, request: Request) -> bytes:
         limit = self._max_request_bytes
