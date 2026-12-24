@@ -357,6 +357,10 @@ async def test_pages_and_filters(store: AsyncEngine, orgs: tuple[Org, Org]) -> N
         second = await teams.list(after=first[-1].id, limit=2)
         assert first + second == everything[:4]
         assert await teams.list(where={"name": "c"}) == [everything_named(everything, "c")]
+        b, d = everything_named(everything, "b"), everything_named(everything, "d")
+        in_id_order = sorted([b, d], key=lambda team: team.id)
+        assert await teams.list(among={"name": ["b", "d", "z"]}) == in_id_order
+        assert await teams.list(among={"id": []}) == []
         with pytest.raises(ValueError, match="limit"):
             await teams.list(limit=0)
         with pytest.raises(ValueError, match="limit"):

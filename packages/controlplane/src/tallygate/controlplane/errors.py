@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 
 from tallygate.store.repositories import NotFoundError, VersionConflictError
@@ -68,9 +69,26 @@ async def _conflict(_request: Request, error: Exception) -> JSONResponse:
     return error_response(412, "version_conflict", "it has changed since that version")
 
 
+_UNIQUE_VIOLATION = "23505"
+_FOREIGN_KEY_VIOLATION = "23503"
+
+
+async def _integrity(_request: Request, error: Exception) -> JSONResponse:
+    """A clash with what is stored. The database's message is not passed on: it quotes values."""
+    if not isinstance(error, IntegrityError):
+        raise error
+    code = getattr(error.orig, "sqlstate", None)
+    if code == _UNIQUE_VIOLATION:
+        return error_response(409, "conflict", "one with that name already exists")
+    if code == _FOREIGN_KEY_VIOLATION:
+        return error_response(409, "conflict", "other resources still use it")
+    raise error
+
+
 def install(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _invalid)
     app.add_exception_handler(NotFoundError, _not_found)
     app.add_exception_handler(VersionConflictError, _conflict)
+    app.add_exception_handler(IntegrityError, _integrity)

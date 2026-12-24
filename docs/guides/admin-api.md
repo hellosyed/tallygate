@@ -8,6 +8,28 @@ Every answer that is not a success has the same shape:
 {"error": {"type": "not_found", "message": "no such resource"}}
 ```
 
+## Resources
+
+Teams, projects and the other named resources look the same. Their `spec` is the spec of the [config document](../reference/config-documents.md) of the same kind, and refers to other resources by name:
+
+```json
+{"id": "...", "name": "checkout", "version": 3, "createdAt": "...", "updatedAt": "...",
+ "spec": {"team": "payments", "displayName": "Checkout", "bodyLogging": {"mode": "none", "sampleRate": 1.0, "ttlDays": 30}}}
+```
+
+- `POST` creates one, `PUT` replaces its spec, and `DELETE` removes it. A name cannot be changed.
+- Every answer about one resource has an `ETag` with its version. Send it back as `If-Match` to change the resource only if nobody else has changed it since; otherwise the answer is `412`.
+- Lists come a page at a time: pass the `nextCursor` of one page as `cursor` to get the next, and `limit` for the page size, at most 500.
+- A name that is taken, or a resource that others still use, such as a team with projects, answers `409`.
+
+| Path | What |
+| --- | --- |
+| `/org` | The organisation's name. |
+| `/users` | People who can sign in. Disable a user instead of deleting them. |
+| `/teams`, `/teams/{id}/members/{userId}` | Teams, and each member's role in them. |
+| `/projects` | Applications. Gateway keys belong to a project. |
+| `/audit-events` | Every change, oldest first. |
+
 ## Signing in
 
 People sign in with their email address and password. The answer sets a session cookie and holds a CSRF token:

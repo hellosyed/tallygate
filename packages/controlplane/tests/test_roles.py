@@ -66,6 +66,8 @@ class Call:
     team: Literal["a"] | None
     body: Callable[[Cast], dict[str, object]] | None = None
     path: Callable[[Cast], dict[str, str]] | None = None
+    listing: bool = False
+    """A list, which everyone signed in may read: it holds only what they can see."""
 
 
 @dataclass
@@ -75,11 +77,66 @@ class Cast:
     world: World
     team_a: records.Team
     team_b: records.Team
+    empty_team: records.Team
+    project: records.Project
+    spare_project: records.Project
+    loner: records.User
+    viewer_of_a: records.User
     callers: list[Who]
 
 
+def team_a(cast: Cast) -> dict[str, str]:
+    return {"team_id": str(cast.team_a.id)}
+
+
+def project(cast: Cast) -> dict[str, str]:
+    return {"project_id": str(cast.project.id)}
+
+
+V1 = "/admin/v1"
 CALLS: dict[tuple[str, str], Call] = {
-    ("GET", "/admin/v1/audit-events"): Call(team=None),
+    ("GET", f"{V1}/audit-events"): Call(team=None),
+    ("GET", f"{V1}/org"): Call(team=None),
+    ("PATCH", f"{V1}/org"): Call(team=None, body=lambda _: {"name": "Acme Two"}),
+    ("GET", f"{V1}/users"): Call(team=None),
+    ("POST", f"{V1}/users"): Call(
+        team=None, body=lambda _: {"email": "new@acme.example", "name": "New"}
+    ),
+    ("GET", f"{V1}/users/{{user_id}}"): Call(
+        team=None, path=lambda cast: {"user_id": str(cast.loner.id)}
+    ),
+    ("PATCH", f"{V1}/users/{{user_id}}"): Call(
+        team=None, path=lambda cast: {"user_id": str(cast.loner.id)}, body=lambda _: {"name": "L"}
+    ),
+    ("GET", f"{V1}/teams"): Call(team=None, listing=True),
+    ("POST", f"{V1}/teams"): Call(team=None, body=lambda _: {"name": "new-team", "spec": {}}),
+    ("GET", f"{V1}/teams/{{team_id}}"): Call(team="a", path=team_a),
+    ("PUT", f"{V1}/teams/{{team_id}}"): Call(
+        team="a", path=team_a, body=lambda _: {"spec": {"displayName": "Search"}}
+    ),
+    ("DELETE", f"{V1}/teams/{{team_id}}"): Call(
+        team=None, path=lambda cast: {"team_id": str(cast.empty_team.id)}
+    ),
+    ("GET", f"{V1}/teams/{{team_id}}/members"): Call(team="a", path=team_a),
+    ("PUT", f"{V1}/teams/{{team_id}}/members/{{user_id}}"): Call(
+        team="a",
+        path=lambda cast: team_a(cast) | {"user_id": str(cast.loner.id)},
+        body=lambda _: {"role": "viewer"},
+    ),
+    ("DELETE", f"{V1}/teams/{{team_id}}/members/{{user_id}}"): Call(
+        team="a", path=lambda cast: team_a(cast) | {"user_id": str(cast.viewer_of_a.id)}
+    ),
+    ("GET", f"{V1}/projects"): Call(team=None, listing=True),
+    ("POST", f"{V1}/projects"): Call(
+        team="a", body=lambda _: {"name": "new-app", "spec": {"team": "search"}}
+    ),
+    ("GET", f"{V1}/projects/{{project_id}}"): Call(team="a", path=project),
+    ("PUT", f"{V1}/projects/{{project_id}}"): Call(
+        team="a", path=project, body=lambda _: {"spec": {"team": "search", "displayName": "App"}}
+    ),
+    ("DELETE", f"{V1}/projects/{{project_id}}"): Call(
+        team="a", path=lambda cast: {"project_id": str(cast.spare_project.id)}
+    ),
 }
 """One entry for every endpoint that has an `Allow` rule."""
 
@@ -125,10 +182,13 @@ async def test_every_endpoint_with_a_rule_is_in_the_matrix(app: FastAPI) -> None
     assert ruled == set(CALLS)
 
 
-def expected(who: Who, rule: Allow, team: Literal["a"] | None) -> int | None:
+def expected(who: Who, rule: Allow, call: Call) -> int | None:
     """The status the caller should get: `None` for success, else 401, 403 or 404."""
+    team = call.team
     if not who.headers:
         return 401
+    if call.listing:
+        return None
     if who.org_admin or (rule.action == "read" and rule.kind in CATALOGUE):
         return None
     if team is None or rule.kind not in TEAM_KINDS:
@@ -160,7 +220,14 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
     callers.append(Who("org admin token", {"authorization": f"Bearer {issued.text}"}, True))
 
     loner_password = secrets.token_urlsafe(16)
-    await seed.user(org, "loner@acme.example", password=loner_password)
+    loner = await seed.user(org, "loner@acme.example", password=loner_password)
+    ids = seed.services.ids
+    empty_team = await scope.teams.add(records.Team(id=ids.new(), name="empty"))
+    app_project = await scope.projects.add(
+        records.Project(id=ids.new(), team_id=team_a.id, name="app")
+    )
+    spare = await scope.projects.add(records.Project(id=ids.new(), team_id=team_a.id, name="spare"))
+    viewer_of_a = None
     callers.append(
         Who("user in no team", await sign_in(client, "loner@acme.example", loner_password))
     )
@@ -174,6 +241,8 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
             password = secrets.token_urlsafe(16)
             email = f"{role}-{team.name}@acme.example"
             user = await seed.user(org, email, password=password)
+            if (role, where) == ("viewer", "own team"):
+                viewer_of_a = user
             await scope.memberships.add(
                 records.Membership(team_id=team.id, user_id=user.id, role=role)
             )
@@ -182,7 +251,8 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
             issued, _ = await seed.token(org, role=role, team_id=team.id)
             bearer = {"authorization": f"Bearer {issued.text}"}
             callers.append(Who(f"{role} token of {where}", bearer, role=role, where=where))
-    return Cast(world, team_a, team_b, callers)
+    assert viewer_of_a is not None
+    return Cast(world, team_a, team_b, empty_team, app_project, spare, loner, viewer_of_a, callers)
 
 
 async def audit_count(connection: AsyncConnection, org: UUID) -> int:
@@ -214,7 +284,7 @@ async def test_the_matrix(
                     headers=who.headers,
                     json=call.body(cast) if call.body else None,
                 )
-                status = expected(who, rule, call.team)
+                status = expected(who, rule, call)
                 label = f"{method} {endpoint.path} as {who.label}: {answer.text}"
                 if status is None:
                     assert answer.status_code < 400, label

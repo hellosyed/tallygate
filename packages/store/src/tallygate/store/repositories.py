@@ -16,7 +16,7 @@ from tallygate.store import records, schema
 from tallygate.store.guard import ORG_OPTION
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
     from datetime import timedelta
     from uuid import UUID
 
@@ -101,13 +101,20 @@ class Repository[Record: records.Record](_Scoped):
         return self._record.from_row(found[0]) if found else None
 
     async def list(
-        self, *, after: UUID | None = None, limit: int = 100, where: Mapping[str, object] = {}
+        self,
+        *,
+        after: UUID | None = None,
+        limit: int = 100,
+        where: Mapping[str, object] = {},
+        among: Mapping[str, Collection[object]] = {},
     ) -> list[Record]:
         """In the order rows were made, which is the order of their ids. Pass the last id of
-        one page as `after` to read the next. `where` compares columns with values."""
+        one page as `after` to read the next. `where` compares columns with values, and
+        `among` keeps the rows whose column has one of the values given."""
         table = self._table
         conditions = self._page(table, after, limit)
         conditions += [table.c[name] == value for name, value in where.items()]
+        conditions += [table.c[name].in_(list(values)) for name, values in among.items()]
         statement = select(table).where(*conditions).order_by(table.c.id).limit(limit)
         return [self._record.from_row(row) for row in await self._rows(statement)]
 
