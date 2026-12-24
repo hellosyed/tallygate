@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import logging
 import secrets
 from typing import TYPE_CHECKING
@@ -13,6 +12,8 @@ from sqlalchemy import select
 from tallygate.config import crypto
 from tallygate.store import schema
 from tallygate.store.guard import ORG_OPTION
+
+from .conftest import encodings
 
 if TYPE_CHECKING:
     import httpx2
@@ -41,16 +42,6 @@ DEPLOYMENT = {
     "tags": ["eu"],
     "enabled": True,
 }
-
-
-def encodings(material: bytes) -> list[str]:
-    """Ways a secret or its ciphertext could be written into text."""
-    return [
-        material.hex(),
-        base64.b64encode(material).decode(),
-        base64.urlsafe_b64encode(material).decode().rstrip("="),
-        repr(material)[2:-1],
-    ]
 
 
 async def audit_rows(connection: AsyncConnection, world: World) -> str:

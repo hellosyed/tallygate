@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
     from .conftest import Seed, World
 
+from .conftest import encodings
+
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 type Where = Literal["own team", "other team", "no team", "org"]
@@ -90,6 +92,8 @@ class Cast:
     token: records.AdminToken
     catalogue: Catalogue
     callers: list[Who]
+    material: list[str]
+    """Every secret made before the calls, and how it is stored: none may be in an answer."""
 
 
 @dataclass
@@ -102,6 +106,8 @@ class Catalogue:
     spare_provider: records.Provider
     deployment: records.Deployment
     spare_deployment: records.Deployment
+    secrets: list[str]
+    """The credentials' secrets."""
     route: records.Route
     spare_route: records.Route
     policy: records.Policy
@@ -444,7 +450,9 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
     issued, _ = await seed.token(org)
     callers.append(Who("org admin token", {"authorization": f"Bearer {issued.text}"}, True))
 
+    passwords = [world.password]
     loner_password = secrets.token_urlsafe(16)
+    passwords.append(loner_password)
     loner = await seed.user(org, "loner@acme.example", password=loner_password)
     ids = seed.services.ids
     empty_team = await scope.teams.add(records.Team(id=ids.new(), name="empty"))
@@ -478,6 +486,7 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
         )
         for team, where in places:
             password = secrets.token_urlsafe(16)
+            passwords.append(password)
             email = f"{role}-{team.name}@acme.example"
             user = await seed.user(org, email, password=password)
             if (role, where) == ("viewer", "own team"):
@@ -491,6 +500,10 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
             bearer = {"authorization": f"Bearer {issued.text}"}
             callers.append(Who(f"{role} token of {where}", bearer, role=role, where=where))
     assert viewer_of_a is not None
+    plain = [*passwords, issued_key.secret, issued_key.text, *catalogue.secrets]
+    for who in callers:
+        plain += [secret_of(name, value) for name, value in who.headers.items()]
+    material = plain + await stored_secrets(seed.connection, org)
     return Cast(
         world=world,
         team_a=team_a,
@@ -504,17 +517,52 @@ async def cast(client: httpx2.AsyncClient, world: World, seed: Seed) -> Cast:
         token=target_token,
         catalogue=catalogue,
         callers=callers,
+        material=material,
     )
+
+
+def secret_of(header: str, value: str) -> str:
+    """The secret part of a header that a caller sends."""
+    if header == "authorization":
+        return value.removeprefix("Bearer ")
+    if header == "cookie":
+        return value.partition("=")[2].partition(".")[2]
+    return value
+
+
+async def stored_secrets(connection: AsyncConnection, org: UUID) -> list[str]:
+    """HMACs, password hashes and ciphertexts, in every encoding an answer could use."""
+    columns = [
+        schema.api_keys.c.secret_hmac,
+        schema.admin_tokens.c.secret_hmac,
+        schema.sessions.c.secret_hmac,
+        schema.sessions.c.csrf_hmac,
+        schema.users.c.password_hash,
+        schema.credentials.c.ciphertext,
+        schema.credentials.c.wrapped_dek,
+    ]
+    found: list[str] = []
+    for column in columns:
+        statement = select(column).where(column.table.c.org_id == org)
+        rows = await connection.execute(statement, execution_options={ORG_OPTION: org})
+        for value in rows.scalars():
+            if isinstance(value, bytes):
+                found += encodings(value)
+            elif isinstance(value, str):
+                found.append(value)
+    assert found
+    return found
 
 
 async def add_catalogue(seed: Seed, org: UUID, owned: dict[str, UUID]) -> Catalogue:
     """`owned` holds the ids of team A, its project and its key."""
     scope, ids, keyring = seed.scope(org), seed.services.ids, seed.services.keyring
-    credentials = []
+    credentials, plaintexts = [], []
     for name in ("main", "spare"):
         credential_id = ids.new()
+        plaintexts.append(secrets.token_urlsafe(24))
         sealed = crypto.seal(
-            SecretStr(secrets.token_urlsafe(24)),
+            SecretStr(plaintexts[-1]),
             org_id=org,
             credential_id=credential_id,
             keyring=keyring,
@@ -591,6 +639,7 @@ async def add_catalogue(seed: Seed, org: UUID, owned: dict[str, UUID]) -> Catalo
         for scope_type in SCOPE_TYPES
     }
     return Catalogue(
+        secrets=plaintexts,
         route=routes[0],
         spare_route=routes[1],
         policy=policy,
@@ -640,6 +689,8 @@ async def test_the_matrix(
                 )
                 status = expected(who, rule, call)
                 label = f"{method} {endpoint.path} as {who.label}: {answer.text}"
+                leaked = [secret for secret in cast.material if secret in answer.text]
+                assert not leaked, label
                 if status is None:
                     assert answer.status_code < 400, label
                     if call.listed is not None:

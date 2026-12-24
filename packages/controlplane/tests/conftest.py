@@ -7,6 +7,7 @@ in production.
 
 from __future__ import annotations
 
+import base64
 import secrets
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -197,3 +198,13 @@ async def signed_in_admin(recorded: httpx2.AsyncClient, world: World) -> dict[st
     cookie = answer.headers["set-cookie"].split(";")[0]
     recorded.cookies.clear()
     return {"cookie": cookie, CSRF_HEADER: answer.json()["csrfToken"]}
+
+
+def encodings(material: bytes) -> list[str]:
+    """Ways a secret or its ciphertext could be written into text."""
+    return [
+        material.hex(),
+        base64.b64encode(material).decode(),
+        base64.urlsafe_b64encode(material).decode().rstrip("="),
+        repr(material)[2:-1],
+    ]
