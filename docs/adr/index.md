@@ -17,5 +17,7 @@ Each record covers one decision: the situation, what was chosen, and what it cos
 | [0015](0015-prices-that-depend-on-the-request.md) | Prices that depend on the request, and refusing what they cannot price |
 | [0016](0016-store-and-tenancy.md) | One organisation per installation, kept apart by a guard on every query |
 | [0017](0017-credential-encryption.md) | Provider credentials are encrypted with a key per credential |
+| [0018](0018-admin-authentication.md) | How people and automation sign in to the admin API |
+| [0019](0019-roles-and-audit.md) | Roles in the admin API, and what is recorded |
 
 The missing numbers are reserved for decisions that are still to be made.
