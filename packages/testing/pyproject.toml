@@ -8,6 +8,7 @@ requires-python = ">=3.12"
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
     "httptools>=0.9.0",
+    "httpx2>=2.18.1",
     "pydantic>=2.14.4",
     "starlette>=1.11.2",
     "tallygate-core",

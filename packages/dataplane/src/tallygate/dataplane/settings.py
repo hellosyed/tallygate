@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import AnyHttpUrl, Field, IPvAnyNetwork, PositiveInt, model_validator
+from pydantic import AnyHttpUrl, Field, IPvAnyNetwork, PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from tallygate.config.types import SecretSource
@@ -26,6 +26,9 @@ class DataplaneSettings(BaseSettings):
     plane is down. Without it, it cannot."""
     poll_seconds: Annotated[float, Field(ge=1, le=300)] = 10
     """How often to ask the control plane for a new snapshot."""
+    redis_url: SecretStr | None = None
+    """Where Redis is, as `redis://host:6379/0`, to hear at once when the config changes, such
+    as when a key is revoked. Without it, changes arrive when the gateway next polls."""
     internal_secret_file: Path | None = None
     """A file with the internal secrets that the control plane has, newest first. Without it,
     they are read from `TALLYGATE_INTERNAL_SECRET`."""

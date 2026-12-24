@@ -13,6 +13,7 @@ The process that serves `/v1/*`, started with `tallygate dataplane`.
 | `TALLYGATE_DATAPLANE_CONTROL_PLANE_URL` | string or nothing | `null` | The control plane's internal API, such as `http://controlplane:8082`, to get config snapshots from. |
 | `TALLYGATE_DATAPLANE_SNAPSHOT_FILE` | string or nothing | `null` | Where to keep the last good snapshot, so that the gateway can start while the control plane is down. Without it, it cannot. |
 | `TALLYGATE_DATAPLANE_POLL_SECONDS` | number, 1 to 300 | `10` | How often to ask the control plane for a new snapshot. |
+| `TALLYGATE_DATAPLANE_REDIS_URL` | string or nothing | `null` | Where Redis is, as `redis://host:6379/0`, to hear at once when the config changes, such as when a key is revoked. Without it, changes arrive when the gateway next polls. |
 | `TALLYGATE_DATAPLANE_INTERNAL_SECRET_FILE` | string or nothing | `null` | A file with the internal secrets that the control plane has, newest first. Without it, they are read from `TALLYGATE_INTERNAL_SECRET`. |
 | `TALLYGATE_DATAPLANE_PEPPER_FILE` | string or nothing | `null` | A file with the control plane's pepper, to check gateway keys. Without it, it is read from `TALLYGATE_PEPPER`. |
 | `TALLYGATE_DATAPLANE_TRUSTED_PROXIES` | array | `[]` | Proxies in front of the gateway, such as `10.0.0.0/8`. Only for a request from one of these is `X-Forwarded-For` read to find the client's address, which keys with an address allowlist are checked against. By default nobody is trusted. |
@@ -31,6 +32,7 @@ The process that serves the admin API, started with `tallygate controlplane`.
 | Variable | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `TALLYGATE_CONTROLPLANE_DATABASE_URL` | string | required | Where Postgres is, as `postgresql+asyncpg://user:password@host:port/database`. |
+| `TALLYGATE_CONTROLPLANE_REDIS_URL` | string or nothing | `null` | Where Redis is, as `redis://host:6379/0`, to tell gateways at once when the config changes. Without it, they find out when they next poll. |
 | `TALLYGATE_CONTROLPLANE_HOST` | string | `127.0.0.1` | The address to listen on. |
 | `TALLYGATE_CONTROLPLANE_PORT` | integer, 1 or more | `8081` | The port to listen on. |
 | `TALLYGATE_CONTROLPLANE_INTERNAL_HOST` | string | `127.0.0.1` | The address of the internal API, which gateways fetch snapshots from. Gateways in other containers or machines need it on an address they can reach, such as `0.0.0.0`. |

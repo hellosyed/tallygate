@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-pytest_plugins = ["tallygate.testing.postgres"]
+pytest_plugins = ["tallygate.testing.postgres", "tallygate.testing.redis"]
 
 
 @pytest.fixture(scope="session")
