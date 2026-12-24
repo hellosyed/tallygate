@@ -227,9 +227,12 @@ async def test_projects(
         records.Membership(team_id=world.team.id, user_id=lead.id, role="admin")
     )
     as_lead = await sign_in(client, "lead@acme.example", password)
-    # An admin of one team cannot move a project into a team they are not in.
+    # An admin of one team cannot move a project into a team they are not in, and cannot tell
+    # a team they are not in from one that does not exist.
     moved = await client.put(url, headers=as_lead, json={"spec": {"team": other.name}})
-    assert moved.status_code == 404
+    missing = await client.put(url, headers=as_lead, json={"spec": {"team": "nope"}})
+    assert moved.status_code == missing.status_code == 404
+    assert moved.json() == missing.json()
     moved = await client.put(url, headers=admin, json={"spec": {"team": other.name}})
     assert moved.json()["spec"]["team"] == "other"
     assert (await client.get(url, headers=as_lead)).status_code == 404

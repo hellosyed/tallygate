@@ -57,6 +57,7 @@ CALLED: Final[set[str]] = set()
 REPOSITORY_CLASSES = (
     repositories.Repository,
     repositories.Users,
+    repositories.ApiKeys,
     repositories.Sessions,
     repositories.Organizations,
     repositories.Memberships,
@@ -426,6 +427,9 @@ async def test_memberships(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
         assert await memberships.list() == [member]
         assert await memberships.list(team_id=ours.team.id, user_id=ours.user.id) == [member]
         assert await memberships.list(team_id=theirs.team.id) == []
+        users = OrgScope(connection, ours.id).users
+        assert [user.id for user in await users.in_team(ours.team.id)] == [ours.user.id]
+        assert await users.in_team(theirs.team.id) == []
 
         admin = await memberships.set_role(ours.team.id, ours.user.id, "admin", expected_version=1)
         assert (admin.role, admin.version) == ("admin", 2)
@@ -437,6 +441,16 @@ async def test_memberships(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
             await memberships.remove(theirs.team.id, theirs.user.id)
         await memberships.remove(ours.team.id, ours.user.id)
         assert await memberships.list() == []
+
+
+async def test_keys_of_teams(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+    ours, theirs = orgs
+    async with store.begin() as connection:
+        keys = OrgScope(connection, ours.id).api_keys
+        assert await keys.in_teams([ours.team.id]) == [ours.api_key]
+        assert await keys.in_teams([ours.team.id], after=ours.api_key.id) == []
+        assert await keys.in_teams([theirs.team.id]) == []
+        assert await keys.in_teams([]) == []
 
 
 async def test_lists_inside_a_parent(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:

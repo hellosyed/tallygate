@@ -131,13 +131,56 @@ async def test_rotation_keeps_the_old_key_for_a_while(
     for secret in (made["secret"], new["secret"], default.json()["secret"]):
         assert recorder.count(secret) == 1
 
-    now = await recorded.post(f"{old_url}/rotate", headers=signed_in_admin, json={"graceHours": 0})
+    # A key that has been rotated already would hand out a key that dies with its grace period.
+    twice = await recorded.post(f"{old_url}/rotate", headers=signed_in_admin, json={})
+    assert (twice.status_code, twice.json()["error"]["type"]) == (409, "conflict")
+
+    newest_url = f"{V1}/keys/{default.json()['key']['id']}"
+    now = await recorded.post(
+        f"{newest_url}/rotate", headers=signed_in_admin, json={"graceHours": 0}
+    )
     assert now.status_code == 201
-    assert (await recorded.get(old_url, headers=signed_in_admin)).json()["state"] == "expired"
+    assert (await recorded.get(newest_url, headers=signed_in_admin)).json()["state"] == "expired"
+    last_url = f"{V1}/keys/{now.json()['key']['id']}"
     too_long = await recorded.post(
-        f"{old_url}/rotate", headers=signed_in_admin, json={"graceHours": 10_000}
+        f"{last_url}/rotate", headers=signed_in_admin, json={"graceHours": 10_000}
     )
     assert too_long.status_code == 422
+
+
+async def test_an_expiry_keeps_its_place(
+    recorded: httpx2.AsyncClient, signed_in_admin: dict[str, str], project: records.Project
+) -> None:
+    """Rotation never makes a key live longer than it was going to, and copies its expiry."""
+    soon = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    made = await recorded.post(
+        f"{V1}/keys",
+        headers=signed_in_admin,
+        json={"projectId": str(project.id), "name": "short", "expiresAt": soon},
+    )
+    url = f"{V1}/keys/{made.json()['key']['id']}"
+    rotated = await recorded.post(f"{url}/rotate", headers=signed_in_admin, json={})
+    assert rotated.json()["key"]["expiresAt"] == made.json()["key"]["expiresAt"]
+    old = (await recorded.get(url, headers=signed_in_admin)).json()
+    assert old["expiresAt"] == made.json()["key"]["expiresAt"]
+
+    past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    expired = await recorded.post(
+        f"{V1}/keys",
+        headers=signed_in_admin,
+        json={"projectId": str(project.id), "name": "old", "expiresAt": past},
+    )
+    assert expired.json()["key"]["state"] == "expired"
+    refused = await recorded.post(
+        f"{V1}/keys/{expired.json()['key']['id']}/rotate", headers=signed_in_admin, json={}
+    )
+    assert refused.json()["error"]["message"] == "the key is expired, so it cannot be rotated"
+    naive = await recorded.post(
+        f"{V1}/keys",
+        headers=signed_in_admin,
+        json={"projectId": str(project.id), "name": "n", "expiresAt": "2099-01-01T00:00:00"},
+    )
+    assert naive.status_code == 422
 
 
 async def test_revoking_and_changing_a_key(

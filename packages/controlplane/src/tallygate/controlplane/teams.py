@@ -180,8 +180,7 @@ async def list_members(
 ) -> MemberList:
     await _team_for_members(access, team_id)
     memberships = await access.scope.memberships.list(team_id=team_id)
-    ids = [membership.user_id for membership in memberships]
-    users = {user.id: user for user in await access.scope.users.list(among={"id": ids}, limit=500)}
+    users = {user.id: user for user in await access.scope.users.in_team(team_id)}
     return MemberList(items=[_member(m, users[m.user_id]) for m in memberships])
 
 

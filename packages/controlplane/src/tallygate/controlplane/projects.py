@@ -17,9 +17,9 @@ from tallygate.controlplane.resources import (
     ResourceChange,
     expected_version,
     found,
-    named,
     stored,
     tag,
+    team_named,
 )
 from tallygate.controlplane.roles import Access, allow
 from tallygate.store import records
@@ -111,8 +111,7 @@ async def create_project(
     new: NewProject,
     response: Response,
 ) -> Project:
-    team = await named(access.scope.teams, new.spec.team, kind="team")
-    access.check(team.id)
+    team = await team_named(access, new.spec.team)
     row = await access.scope.projects.add(
         records.Project(
             id=services.ids.new(),
@@ -151,8 +150,7 @@ async def update_project(
 ) -> Project:
     """Moving a project to another team needs the right role in both teams."""
     old, old_team = await visible_project(access, project_id)
-    team = await named(access.scope.teams, change.spec.team, kind="team")
-    access.check(team.id)
+    team = await team_named(access, change.spec.team)
     row = await access.scope.projects.update(
         project_id, _columns(change.spec, team), expected_version=expected_version(if_match)
     )

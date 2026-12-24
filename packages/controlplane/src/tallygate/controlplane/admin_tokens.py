@@ -11,7 +11,7 @@ from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from pydantic import Field, model_validator
+from pydantic import AwareDatetime, Field, model_validator
 
 from tallygate.config import tokens
 from tallygate.config.types import Name
@@ -57,7 +57,7 @@ class NewAdminToken(ApiModel):
     role: TokenRole
     team: Name | None = None
     """The team the role is in. Needed for every role but `org_admin`, which has none."""
-    expires_at: datetime | None = None
+    expires_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def _team_matches_role(self) -> Self:
