@@ -42,7 +42,7 @@ Providers fail in ways a client cannot fix by itself: rate limits, overload, slo
 
 - The request's deadline is fixed when its first attempt starts: `totalMs` from then.
 - Each attempt is given what is left as its total, and keeps its own connect, first-byte and idle timeouts within that.
-- A request can ask for a shorter total than its route's, never a longer one.
+- A request can ask for a shorter total than its route's, never a longer one, with the `x-tallygate-timeout-ms` header. A longer one is the route's, since callers do not see that, and anything but a whole number of milliseconds from 1 is a `400`. A timeout at a deadline the caller chose says nothing about the deployment, so it is not a breaker failure.
 
 ### Streams
 

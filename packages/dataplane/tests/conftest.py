@@ -102,6 +102,7 @@ FALLBACK_DEPLOYMENTS = {
     "no-logprobs": ("tokens=6", "chat"),
     "embeds-down": ("fail=503", "embeddings"),
     "embeds": ("", "embeddings"),
+    "embeds-slowly": ("latency=30s", "embeddings"),
 }
 """Deployments by name, with their script and capability, for routes with several targets."""
 
@@ -129,6 +130,7 @@ FALLBACK_ROUTES: dict[str, tuple[list[str], dict[str, JsonValue]]] = {
     "flaky-first": (["flaky", "fine"], PATIENT),
     "all-down": (["down", "limited"], PATIENT),
     "embeddings-after-503": (["embeds-down", "embeds"], PATIENT),
+    "embeds-slowly": (["embeds-slowly"], PATIENT),
 }
 """Routes whose first target fails, the targets in order of priority, and their timeouts."""
 

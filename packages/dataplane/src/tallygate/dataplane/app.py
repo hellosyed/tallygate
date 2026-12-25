@@ -34,7 +34,7 @@ from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
 from tallygate.providers.offload import offload
 from tallygate.providers.param_support import apply_support
-from tallygate.routing.attempts import Attempts, Guards, Timing
+from tallygate.routing.attempts import Attempts, Guards, Policy, Timing
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
@@ -53,6 +53,9 @@ if TYPE_CHECKING:
 
 DROPPED_PARAMS = "x-tallygate-dropped-params"
 """A response header with the parameters that the model does not take (ADR 0009)."""
+TIMEOUT_MS = "x-tallygate-timeout-ms"
+"""A request header that shortens the route's `totalMs` for this request (ADR 0023)."""
+_MILLISECONDS = re.compile(r"[0-9]{1,20}")
 _MAX_NAMES = 50
 
 
@@ -130,7 +133,7 @@ class Dataplane:
             check_route(key, asked.model)
             route = runtime.route(asked.model)
             calls = self._calls(runtime, route, asked)
-            attempts = self._attempts(route, calls, lambda call: call.target)
+            attempts = self._attempts(route, calls, lambda call: call.target, request)
             # Filled in for the target that answers, before anything is sent.
             headers: dict[str, str] = {}
 
@@ -196,7 +199,7 @@ class Dataplane:
             check_route(key, asked.model)
             route = runtime.route(asked.model)
             targets = route.order("embeddings", self._timing.draw)
-            attempts = self._attempts(route, targets, lambda target: target)
+            attempts = self._attempts(route, targets, lambda target: target, request)
 
             async def once(target: Target, timeouts: Timeouts) -> Answer:
                 adapter = self._current.adapter(runtime, target)
@@ -208,12 +211,12 @@ class Dataplane:
         return _json(answer.body)
 
     def _attempts[T](
-        self, route: ModelRoute, targets: list[T], of: Callable[[T], Target]
+        self, route: ModelRoute, targets: list[T], of: Callable[[T], Target], request: Request
     ) -> Attempts[T]:
         health = self._current.health
         return Attempts(
             targets,
-            route.policy,
+            _lowered(route.policy, request.headers.get(TIMEOUT_MS)),
             name=lambda one: of(one).name,
             timing=self._timing,
             guards=Guards(
@@ -271,6 +274,21 @@ class _Holding:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         async with self._held:
             await self._app(scope, receive, send)
+
+
+def _lowered(policy: Policy, asked: str | None) -> Policy:
+    """The route's policy, with the total timeout the request asks for if that is shorter.
+
+    A longer one is not an error: callers do not see the route's, and get the route's.
+    """
+    if asked is None:
+        return policy
+    if not _MILLISECONDS.fullmatch(asked) or int(asked) == 0:
+        raise InvalidRequestError(
+            f"the {TIMEOUT_MS} header must be a whole number of milliseconds, 1 or more"
+        )
+    total = min(policy.timeouts.total, int(asked) / 1000)
+    return replace(policy, timeouts=replace(policy.timeouts, total=total))
 
 
 def _names(dropped: list[str]) -> str:
