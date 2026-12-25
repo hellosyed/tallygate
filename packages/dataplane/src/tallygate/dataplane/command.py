@@ -21,6 +21,7 @@ from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.dataplane.settings import DataplaneSettings
 from tallygate.dataplane.snapshots import SnapshotSource, listen_for_changes
 from tallygate.providers.httpcore_client import HttpcoreClient
+from tallygate.routing.health import Health
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -59,7 +60,8 @@ def build_gateway(settings: DataplaneSettings) -> tuple[ASGIApp, SnapshotSource]
         pepper = tokens.Pepper.load(settings.pepper)
     except (SigningError, crypto.KeyringError, tokens.PepperError, UnreadableSecretError) as error:
         _fail(str(error))
-    current = Current(new_client, clock)
+    health = Health(settings.breaker_rules, settings.budget_rules, clock.monotonic)
+    current = Current(new_client, clock, health=health)
     source = SnapshotSource(
         url=str(settings.control_plane_url),
         secrets=secrets,

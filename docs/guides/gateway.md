@@ -3,7 +3,7 @@
 The gateway takes requests in the OpenAI format and sends them to a provider. This guide runs it on your machine against the [fake provider](fake-provider.md), so it needs no account and costs nothing.
 
 !!! warning "Not ready for real traffic"
-    The gateway checks keys, retries and falls back, but limits, budgets and circuit breakers are not built yet.
+    The gateway checks keys, retries, falls back and skips failing deployments, but limits and budgets are not built yet.
 
 ```bash
 just dev
@@ -185,3 +185,14 @@ spec:
 - A stream is tried again only until it has sent something to read. After that, a failure ends the stream with an error event, because the caller has already seen part of the answer.
 - When every attempt fails, the caller gets the last attempt's error.
 - A target that cannot do what the request needs, such as embeddings, or that refuses one of its parameters, is skipped for it.
+
+### Circuit breakers and the retry budget
+
+Each gateway process keeps a circuit breaker for every deployment and a retry budget for every route. Neither is shared between processes. Both keep their state when the config changes.
+
+- **A breaker opens** after 5 failed attempts in a row, or when at least half of at least 20 attempts in the last 10 seconds failed. A failure is a rate limit, overload, timeout, server error or a provider refusing the gateway's credential. A bad request, filtered content or a context that is too long says nothing about the deployment and does not count, and nor does a caller that leaves or a request that runs out of its own `totalMs`. A stream counts when it ends, so one that breaks after it started is a failure too.
+- **An open breaker** keeps requests away for 30 seconds, then lets one through. If that one works the breaker closes, and if not it stays open for another 30 seconds. A stream works once it starts to answer. Skipping a deployment uses no attempt.
+- **When every deployment of a route is open**, the caller gets `503 upstream_overloaded` at once, with `Retry-After` set to when the first one will be tried again, at least a second.
+- **The retry budget** lets a route's retries and fallbacks be at most 20 percent of its requests over the last 10 seconds, plus 10 a second that are always allowed. Past that, the caller gets the failure without another attempt, so an outage cannot multiply the load on the providers that are left.
+
+The numbers are [settings](../reference/settings.md): `TALLYGATE_DATAPLANE_BREAKER_FAILURES`, `..._BREAKER_FAILURE_RATE`, `..._BREAKER_MIN_ATTEMPTS`, `..._BREAKER_OPEN_SECONDS`, `..._RETRY_BUDGET_PERCENT` and `..._RETRY_BUDGET_PER_SECOND`.

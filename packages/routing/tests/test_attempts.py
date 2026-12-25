@@ -12,7 +12,8 @@ import pytest
 from tallygate.config.documents import RouteSpec
 from tallygate.core.errors import ErrorClass, InvalidRequestError, UpstreamError
 from tallygate.providers.adapter import StreamPart
-from tallygate.routing.attempts import Attempts, Policy, Timing, commits
+from tallygate.routing.attempts import Attempts, Guards, Policy, Timing, commits
+from tallygate.routing.health import Breaker, BreakerRules, BudgetRules, Outcome, RetryBudget
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable, Iterator
@@ -288,3 +289,209 @@ async def test_a_stream_that_fails_every_time_raises_the_last_error() -> None:
             pytest.fail("no attempt answered")
     assert raised.value is BROKEN
     assert run.closed == ["a", "b"]
+
+
+# Breakers and the retry budget
+
+
+@dataclass
+class Guarded:
+    time: FakeTime
+    breakers: dict[str, Breaker]
+    budget: RetryBudget
+
+    def attempts(self, targets: Iterable[str], chosen: Policy | None = None) -> Attempts[str]:
+        guards = Guards(breaker=self.breakers.__getitem__, budget=self.budget)
+        return Attempts(
+            list(targets),
+            chosen or policy(),
+            name=str,
+            timing=self.time.timing(),
+            guards=guards,
+        )
+
+
+def guarded(*, retries_per_second: float = 10) -> Guarded:
+    time = FakeTime()
+    rules = BreakerRules(consecutive_failures=2, open_seconds=30)
+    return Guarded(
+        time,
+        {name: Breaker(rules, lambda: time.now) for name in "abc"},
+        RetryBudget(BudgetRules(percent=0, min_per_second=retries_per_second), lambda: time.now),
+    )
+
+
+def open_breaker(breaker: Breaker) -> None:
+    for _ in range(2):
+        admitted = breaker.admit()
+        assert admitted is not None
+        admitted.record(Outcome.FAILED)
+
+
+async def test_an_open_breaker_is_skipped_without_using_an_attempt() -> None:
+    state = guarded()
+    open_breaker(state.breakers["a"])
+    run = script(LIMITED, "hello")
+    assert await state.attempts("abc", policy(maxAttempts=2)).call(run) == "hello from c"
+    assert run.targets == ["b", "c"]
+
+
+async def test_when_every_breaker_is_open_it_says_when_to_come_back() -> None:
+    state = guarded()
+    open_breaker(state.breakers["a"])
+    state.time.now += 10
+    open_breaker(state.breakers["b"])
+    run = script("never")
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("ab").call(run)
+    assert raised.value.error_class is ErrorClass.OVERLOADED
+    assert raised.value.retry_after == timedelta(seconds=20)
+
+    state.time.now += 25
+    state.breakers["a"].admit()  # The probe, out for a while.
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("a").call(script("never"))
+    assert raised.value.retry_after == timedelta(seconds=1), "never 0, which means at once"
+    assert run.targets == []
+
+
+async def test_after_a_failure_open_breakers_give_that_failure() -> None:
+    state = guarded()
+    run = script(BROKEN, BROKEN, "never")
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("a").call(run)
+    assert raised.value is BROKEN, "the second failure opened the breaker"
+    assert run.targets == ["a", "a"]
+
+
+async def test_a_retry_needs_the_budget() -> None:
+    state = guarded(retries_per_second=0.1)
+    run = script(LIMITED, "hello")
+    assert await state.attempts("ab").call(run) == "hello from b"
+    run = script(BROKEN, "never")
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("bc").call(run)
+    assert raised.value is BROKEN, "one retry in 10 seconds is spent"
+    assert run.targets == ["b"]
+
+
+@pytest.mark.parametrize(
+    ("error", "counts"),
+    [
+        (LIMITED, True),
+        (BROKEN, True),
+        (UpstreamError(ErrorClass.AUTH_ERROR, "Bad key."), True),
+        (REFUSED, False),
+        (UpstreamError(ErrorClass.CONTEXT_LENGTH, "Too long."), False),
+    ],
+)
+async def test_only_failures_of_the_deployment_count(error: UpstreamError, counts: bool) -> None:
+    state = guarded()
+    for _ in range(2):
+        with pytest.raises(UpstreamError):
+            await state.attempts("a", policy(maxAttempts=1)).call(script(error))
+    assert state.breakers["a"].admits() is not counts
+
+
+async def test_a_timeout_at_the_requests_own_deadline_does_not_count() -> None:
+    state = guarded()
+    timeout = UpstreamError(ErrorClass.TIMEOUT, "Too slow.")
+
+    async def slow(target: str, timeouts: Timeouts) -> str:
+        del target
+        state.time.now += timeouts.total
+        raise timeout
+
+    for _ in range(2):
+        with pytest.raises(UpstreamError):
+            await state.attempts("a", policy(maxAttempts=1)).call(slow)
+    assert state.breakers["a"].admits()
+
+
+async def test_successes_and_refusals_free_the_probe() -> None:
+    state = guarded()
+    open_breaker(state.breakers["a"])
+    state.time.now += 30
+    with pytest.raises(InvalidRequestError):
+        await state.attempts("a").call(script(InvalidRequestError("No images.")))
+    assert state.breakers["a"].admits(), "the refusal said nothing, so another probe may go"
+    assert await state.attempts("a").call(script("hello")) == "hello from a"
+    assert state.breakers["a"].admits()
+    open_breaker(state.breakers["a"])
+
+
+async def test_a_stream_that_breaks_after_it_started_counts_as_a_failure() -> None:
+    state = guarded()
+    for _ in range(2):
+        run = streams(([part(b"hi;")], BROKEN))
+        with pytest.raises(UpstreamError):
+            async with state.attempts("a").stream(run) as answering:
+                await read(answering.parts)
+    assert not state.breakers["a"].admits()
+
+
+async def test_a_stream_attempt_that_fails_before_it_starts_counts() -> None:
+    state = guarded()
+    for _ in range(2):
+        with pytest.raises(UpstreamError):
+            async with state.attempts("a", policy(maxAttempts=1)).stream(streams(([], BROKEN))):
+                pytest.fail("no attempt answered")
+    assert not state.breakers["a"].admits()
+
+
+async def test_a_stream_probe_closes_the_breaker_once_it_answers() -> None:
+    state = guarded()
+    open_breaker(state.breakers["a"])
+    state.time.now += 30
+    seen: list[bool] = []
+
+    async def stream_it() -> None:
+        run = streams(([part(b"hi;"), part(b"there")], BROKEN))
+        async with state.attempts("a").stream(run) as answering:
+            seen.append(state.breakers["a"].admits())
+            await read(answering.parts)
+
+    with pytest.raises(UpstreamError):
+        await stream_it()
+    assert seen == [True], "others need not wait for the probe's stream to end"
+    # The break after the start counts: one more failure opens it again.
+    with pytest.raises(UpstreamError):
+        await state.attempts("a", policy(maxAttempts=1)).call(script(BROKEN))
+    assert not state.breakers["a"].admits()
+
+
+async def test_a_retry_that_waited_and_lost_its_target_is_charged_once() -> None:
+    state = guarded(retries_per_second=0.2)
+    time = state.time
+    opened = False
+
+    async def sleep(seconds: float) -> None:
+        nonlocal opened
+        time.now += seconds
+        if not opened:
+            # Meanwhile another request fails on a, its second failure in a row.
+            opened = True
+            admitted = state.breakers["a"].admit()
+            assert admitted is not None
+            admitted.record(Outcome.FAILED)
+
+    timing = Timing(monotonic=lambda: time.now, sleep=sleep, draw=lambda: 1.0)
+    guards = Guards(breaker=state.breakers.__getitem__, budget=state.budget)
+    run = script(BROKEN, BROKEN, "hello")
+    attempts = Attempts(["a", "b"], policy(maxAttempts=4), name=str, timing=timing, guards=guards)
+    # Two retries in 10 seconds: one to b, and one to a, which went to b after a's breaker
+    # opened during the wait. Charging that one twice would have refused it.
+    assert await attempts.call(run) == "hello from b"
+    assert run.targets == ["a", "b", "b"]
+    assert not state.budget.retry()
+
+
+async def test_a_reader_that_stops_says_nothing_about_the_target() -> None:
+    state = guarded()
+    open_breaker(state.breakers["a"])
+    state.time.now += 30
+    run = streams(([part(b"hi;"), part(b"there")], None))
+    with pytest.raises(ZeroDivisionError):
+        async with state.attempts("a").stream(run):
+            _ = 1 / 0
+    assert state.breakers["a"].admits(), "another probe may go"
