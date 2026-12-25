@@ -72,7 +72,7 @@ Every response has an `x-tallygate-request-id` header. The same id is in `x-requ
 
 Add `"stream": true` to get the answer in pieces, as they are made.
 
-- **Failures before the first content are ordinary errors**, with a status such as 429 or 504. The gateway waits for the first piece with any content before it sends a status, so a client may see nothing for as long as the provider thinks.
+- **Failures before the first content are ordinary errors**, with a status such as 429 or 504, once the route's [retries and fallbacks](#retries-and-fallbacks) are used up. The gateway waits for the first piece with any content before it sends a status, so a client may see nothing for as long as the provider thinks.
 - **Failures after that end the stream with an error event**, `data: {"error": {...}}`, and no `[DONE]`. The OpenAI SDKs raise an exception for it.
 - **A client that leaves cancels the request to the provider**, with or without streaming.
 
@@ -85,7 +85,7 @@ Each route can set four `timeouts`:
 | `connectMs` | to get a connection to the provider |
 | `firstByteMs` | until the provider's answer begins |
 | `idleMs` | between two pieces of the answer. Any bytes count, including comments that some providers send to keep the connection open |
-| `totalMs` | for everything, including the time that the client takes to read |
+| `totalMs` | for everything, every attempt and wait included, and the time that the client takes to read |
 
 ## Configuration
 
@@ -154,15 +154,10 @@ spec:
 | Value | What happens |
 | --- | --- |
 | `drop` | The parameter is left out, and the `x-tallygate-dropped-params` response header names it |
-| `reject` | The caller gets a 400 error that names the parameter |
+| `reject` | The request goes to the route's other targets. If none takes it, the caller gets a 400 error that names the parameter |
 | `allow` | The parameter is sent. If the provider refuses it, the caller gets that error |
 
 Two names stand for ways to use a parameter: `forced_tool_choice`, for a `tool_choice` that makes the model call a tool, and `prefill`, for a last message from the assistant that the model should continue. [ADR 0009](../adr/0009-parameter-support.md) has the reasons.
-
-For now the file is read once, at the start, and these limits apply:
-
-- Each route sends everything to one deployment, the enabled one with the lowest `priority` number. The others are only checked.
-- Something the gateway cannot do yet, such as weighted routing, a cache or a budget, stops it at the start instead of being ignored.
 
 ## Retries and fallbacks
 
