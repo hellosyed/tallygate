@@ -26,6 +26,7 @@ from tallygate.providers.adapter import Endpoint
 from tallygate.providers.param_support import Handling, ParamSupport
 from tallygate.providers.registry import UnknownProviderError, adapter_type
 from tallygate.routing.attempts import Policy
+from tallygate.routing.health import BreakerRules, BudgetRules, Health
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
@@ -49,6 +50,8 @@ class RouteError(Exception):
 class Target:
     """One deployment that a route can send requests to."""
 
+    id: str
+    """The deployment's, which its breaker is kept by."""
     name: str
     """The deployment's."""
     adapter: type[ProviderAdapter]
@@ -62,6 +65,8 @@ class Target:
 class Route:
     """A model alias: its targets, and how to try them (ADR 0023)."""
 
+    id: str
+    """Its retry budget is kept by it."""
     name: str
     spec: RouteSpec
     targets: Mapping[str, Target]
@@ -122,9 +127,13 @@ class Current:
         new_client: Callable[[], UpstreamClient],
         clock: Clock,
         runtime: Runtime | None = None,
+        *,
+        health: Health | None = None,
     ) -> None:
         self._new_client = new_client
         self._clock = clock
+        self.health = health or Health(BreakerRules(), BudgetRules(), clock.monotonic)
+        """Breakers and retry budgets, kept across runtimes for the ids that stay."""
         self._runtime: Runtime | None = None
         self._clients: dict[str, UpstreamClient] = {}
         self._held: Counter[int] = Counter()
@@ -155,6 +164,10 @@ class Current:
                 name, target.adapter(target.endpoint, self._clients[name], self._clock)
             )
         self._runtime = runtime
+        self.health.keep(
+            deployments={target.id for target in runtime.all_targets},
+            routes={route.id for route in runtime.routes.values()},
+        )
 
     @asynccontextmanager
     async def lease(self) -> AsyncIterator[Runtime]:
@@ -246,7 +259,7 @@ def _route(route: Entry[RouteSpec], parts: _Parts) -> Route:
             logger.warning("route %s leaves out %s: %s", route.name, listed.deployment, error)
     if not targets:
         raise RouteError("; ".join(problems) or "no deployment of it is enabled")
-    return Route(name=route.name, spec=route.spec, targets=targets, policy=policy)
+    return Route(id=str(route.id), name=route.name, spec=route.spec, targets=targets, policy=policy)
 
 
 def _target(deployment: Entry[DeploymentSpec], timeouts: Timeouts, parts: _Parts) -> Target:
@@ -265,6 +278,7 @@ def _target(deployment: Entry[DeploymentSpec], timeouts: Timeouts, parts: _Parts
         secret = _secret(parts.credentials.get(provider.spec.credential), parts.keyring, parts.org)
     settings = provider.spec.settings
     return Target(
+        id=str(deployment.id),
         name=deployment.name,
         adapter=adapter,
         endpoint=Endpoint(

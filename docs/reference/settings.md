@@ -23,6 +23,12 @@ The process that serves `/v1/*`, started with `tallygate dataplane`.
 | `TALLYGATE_DATAPLANE_ALLOW_PRIVATE_UPSTREAMS` | boolean | `false` | Allow providers at private addresses, such as a model server in the same network. Link-local and cloud metadata addresses are refused either way. |
 | `TALLYGATE_DATAPLANE_MAX_REQUEST_BYTES` | integer, 1 or more | `33554432` | The largest request body to accept. Larger ones get a 413 error. |
 | `TALLYGATE_DATAPLANE_MAX_CONNECTIONS` | integer, 1 or more | `1000` | The most connections to open to one provider. Each request in progress uses one. |
+| `TALLYGATE_DATAPLANE_RETRY_BUDGET_PERCENT` | number, 0 to 100 | `20` | Retries and fallbacks of a route, as a share of its requests in the last 10 seconds, in each gateway process. More are refused, and the caller gets the last error. |
+| `TALLYGATE_DATAPLANE_RETRY_BUDGET_PER_SECOND` | number, 0 or more | `10` | Retries a second that a route may make whatever its traffic, so that a quiet route can still fall back. |
+| `TALLYGATE_DATAPLANE_BREAKER_FAILURES` | integer, 1 or more | `5` | Failed attempts in a row that open a deployment's circuit breaker. |
+| `TALLYGATE_DATAPLANE_BREAKER_FAILURE_RATE` | number, 1 to 1 | `0.5` | The share of failed attempts in the last 10 seconds that opens it. |
+| `TALLYGATE_DATAPLANE_BREAKER_MIN_ATTEMPTS` | integer, 1 or more | `20` | The fewest attempts in the last 10 seconds for that share to count. |
+| `TALLYGATE_DATAPLANE_BREAKER_OPEN_SECONDS` | number, 1 to 3600 | `30` | How long an open breaker keeps requests away before it lets one through to try. |
 
 ## Control plane
 

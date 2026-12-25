@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 from tallygate.core.errors import ErrorClass, GatewayError, InvalidRequestError, UpstreamError
 from tallygate.providers.http import Timeouts
+from tallygate.routing.health import Outcome
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
     from tallygate.config.documents import RouteSpec
     from tallygate.providers.adapter import StreamPart
+    from tallygate.routing.health import Breaker, Pass, RetryBudget
 
 MAX_HELD = 100
 """The most parts of a stream held back while none has content."""
@@ -86,6 +88,14 @@ class Answering[T]:
     parts: AsyncIterator[StreamPart]
 
 
+@dataclass(frozen=True, slots=True)
+class Guards[T]:
+    """The breakers of the targets and the retry budget of the route (ADR 0023)."""
+
+    breaker: Callable[[T], Breaker]
+    budget: RetryBudget
+
+
 class Attempts[T]:
     """The attempts of one request. `name` tells targets apart, for waits and logs."""
 
@@ -96,6 +106,7 @@ class Attempts[T]:
         *,
         name: Callable[[T], str],
         timing: Timing | None = None,
+        guards: Guards[T] | None = None,
     ) -> None:
         if not targets:
             raise ValueError("there must be a target to attempt")
@@ -103,29 +114,43 @@ class Attempts[T]:
         self._policy = policy
         self._name = name
         self._timing = timing or Timing()
+        self._guards = guards
 
     async def call[R](self, attempt: Callable[[T, Timeouts], Awaitable[R]]) -> R:
         """The first answer that an attempt gives."""
         turns = self._turns()
         while True:
-            target, timeouts = await turns.next()
+            target, timeouts, admitted = await turns.next()
+            outcome = Outcome.NEITHER
             try:
-                return await attempt(target, timeouts)
+                answer = await attempt(target, timeouts)
+                outcome = Outcome.SUCCEEDED
             except UpstreamError as error:
+                outcome = turns.judge(error)
                 turns.failed(target, error)
             except InvalidRequestError as error:
                 raise turns.instead_of(error) from None
+            else:
+                return answer
+            finally:
+                _record(admitted, outcome)
 
     @asynccontextmanager
     async def stream(
         self,
         attempt: Callable[[T, Timeouts], AbstractAsyncContextManager[AsyncIterator[StreamPart]]],
     ) -> AsyncGenerator[Answering[T]]:
-        """The first stream that commits, from its start. It stays open until the block ends."""
+        """The first stream that commits, from its start. It stays open until the block ends.
+
+        A committed attempt's outcome is known when it ends: a success if it finishes, a
+        failure if it breaks, and neither if the caller stops reading.
+        """
         turns = self._turns()
+        admitted: Pass | None = None
         async with AsyncExitStack() as kept:
             while True:
-                target, timeouts = await turns.next()
+                target, timeouts, admitted = await turns.next()
+                outcome: Outcome | None = Outcome.NEITHER
                 try:
                     # A failure leaves through the attempt's own block, which is where the
                     # client turns its timeouts into errors.
@@ -133,17 +158,31 @@ class Attempts[T]:
                         parts = aiter(await opened.enter_async_context(attempt(target, timeouts)))
                         held, ended = await _until_committed(parts)
                         kept.push_async_exit(opened.pop_all())
+                    outcome = Outcome.SUCCEEDED if ended else None
                 except UpstreamError as error:
+                    outcome = turns.judge(error)
                     turns.failed(target, error)
                     continue
                 except InvalidRequestError as error:
                     raise turns.instead_of(error) from None
+                finally:
+                    if outcome is not None:
+                        _record(admitted, outcome)
                 break
+            if ended:
+                yield Answering(target, _then(held, None))
+                return
             # Outside the `try`: a failure from here on is the caller's, or after the commit.
-            yield Answering(target, _then(held, None if ended else parts))
+            if admitted is not None:
+                admitted = admitted.committed()
+            result = _Result()
+            try:
+                yield Answering(target, _then(held, turns.watched(parts, result)))
+            finally:
+                _record(admitted, result.outcome)
 
     def _turns(self) -> _Turns[T]:
-        return _Turns(self._targets, self._policy, self._name, self._timing)
+        return _Turns(self._targets, self._policy, self._name, self._timing, self._guards)
 
 
 class _Turns[T]:
@@ -155,31 +194,52 @@ class _Turns[T]:
         policy: Policy,
         name: Callable[[T], str],
         timing: Timing,
+        guards: Guards[T] | None,
     ) -> None:
         self._targets = targets
         self._policy = policy
         self._name = name
         self._timing = timing
+        self._guards = guards
         self._deadline = self._timing.monotonic() + self._policy.timeouts.total
         self._count = 0
+        self._position = 0
         self._tries: dict[str, int] = {}
         self._ready_at: dict[str, float] = {}
         self._last: UpstreamError | None = None
+        if guards is not None:
+            guards.budget.request()
 
-    async def next(self) -> tuple[T, Timeouts]:
-        """The next target and its timeouts. Raises the last error when none is left."""
-        target = self._targets[self._count % len(self._targets)]
-        if self._count:
-            if self._count >= self._policy.max_attempts:
-                raise self._stop()
-            wait = self._wait(self._name(target))
-            if self._timing.monotonic() + wait >= self._deadline:
-                raise self._stop()
-            if wait > 0:
-                await self._timing.sleep(wait)
+    async def next(self) -> tuple[T, Timeouts, Pass | None]:
+        """The next target, its timeouts and its breaker's pass. Raises the last error when
+        none is left."""
+        charged = False
+        while True:
+            index = self._next_admitted()
+            target = self._targets[index]
+            if self._count:
+                if self._count >= self._policy.max_attempts:
+                    raise self._stop()
+                wait = self._wait(self._name(target))
+                if self._timing.monotonic() + wait >= self._deadline:
+                    raise self._stop()
+                if self._guards is not None and not charged:
+                    if not self._guards.budget.retry():
+                        raise self._stop()
+                    charged = True
+                if wait > 0:
+                    await self._timing.sleep(wait)
+            if self._guards is None:
+                admitted = None
+                break
+            # Another request may have taken the probe while this one waited.
+            admitted = self._guards.breaker(target).admit()
+            if admitted is not None:
+                break
         self._count += 1
+        self._position = index + 1
         left = self._deadline - self._timing.monotonic()
-        return target, replace(self._policy.timeouts, total=left)
+        return target, replace(self._policy.timeouts, total=left), admitted
 
     def failed(self, target: T, error: UpstreamError) -> None:
         """Raises the error if it is not worth another attempt."""
@@ -191,6 +251,29 @@ class _Turns[T]:
         if error.retry_after is not None:
             self._ready_at[name] = self._timing.monotonic() + error.retry_after / _SECOND
 
+    def judge(self, error: UpstreamError) -> Outcome:
+        """What a failure says about the deployment."""
+        if error.error_class not in BREAKER_FAILURES:
+            return Outcome.NEITHER
+        # A timeout at the request's own deadline is the request's: the deployment may have
+        # had less time than its own timeouts give it.
+        out_of_time = self._timing.monotonic() >= self._deadline - _DEADLINE_SLACK
+        if error.error_class is ErrorClass.TIMEOUT and out_of_time:
+            return Outcome.NEITHER
+        return Outcome.FAILED
+
+    async def watched(
+        self, parts: AsyncIterator[StreamPart], result: _Result
+    ) -> AsyncIterator[StreamPart]:
+        """The rest of a committed stream, noting how it ended."""
+        try:
+            async for one in parts:
+                yield one
+        except UpstreamError as error:
+            result.outcome = self.judge(error)
+            raise
+        result.outcome = Outcome.SUCCEEDED
+
     def instead_of(self, refusal: InvalidRequestError) -> GatewayError:
         """What to raise when a target refuses the request.
 
@@ -198,6 +281,29 @@ class _Turns[T]:
         and can retry the failure but not fix the refusal.
         """
         return self._last or refusal
+
+    def _next_admitted(self) -> int:
+        """The index of the next target whose breaker lets an attempt through."""
+        count = len(self._targets)
+        for step in range(count):
+            index = (self._position + step) % count
+            if self._guards is None or self._guards.breaker(self._targets[index]).admits():
+                return index
+        raise self._every_breaker_open()
+
+    def _every_breaker_open(self) -> UpstreamError:
+        if self._last is not None:
+            return self._last
+        if self._guards is None:
+            raise RuntimeError("only breakers turn targets away")
+        ready = min(self._guards.breaker(target).ready_at for target in self._targets)
+        # At least a second: a probe may be out, and slow to answer.
+        wait = max(1.0, ready - self._timing.monotonic())
+        return UpstreamError(
+            ErrorClass.OVERLOADED,
+            "Every deployment of this model is failing. Try again later.",
+            retry_after=timedelta(seconds=wait),
+        )
 
     def _wait(self, name: str) -> float:
         tries = self._tries.get(name, 0)
@@ -216,6 +322,27 @@ class _Turns[T]:
         return self._last
 
 
+def _record(admitted: Pass | None, outcome: Outcome) -> None:
+    if admitted is not None:
+        admitted.record(outcome)
+
+
+@dataclass(slots=True)
+class _Result:
+    outcome: Outcome = Outcome.NEITHER
+
+
+BREAKER_FAILURES = frozenset(
+    {
+        ErrorClass.RATE_LIMITED,
+        ErrorClass.OVERLOADED,
+        ErrorClass.TIMEOUT,
+        ErrorClass.SERVER_ERROR,
+        ErrorClass.AUTH_ERROR,
+    }
+)
+"""Failures that count against a deployment. The others say something about the request."""
+_DEADLINE_SLACK = 0.01
 _SECOND = timedelta(seconds=1)
 
 

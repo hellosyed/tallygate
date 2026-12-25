@@ -16,6 +16,7 @@ from tallygate.dataplane.app import Dataplane
 from tallygate.dataplane.auth import Authenticator
 from tallygate.dataplane.runtime import Current, build_runtime
 from tallygate.providers.httpcore_client import HttpcoreClient
+from tallygate.routing.health import BreakerRules, BudgetRules, Health
 from tallygate.testing.fake_provider.app import FakeProvider
 from tallygate.testing.server import Slot, running
 from tallygate.testing.snapshots import Secrets, sending, snapshot_of
@@ -95,6 +96,7 @@ FALLBACK_DEPLOYMENTS = {
     "silent-too": ("tokens=4,stall_after=0", "chat"),
     "breaks-late": ("tokens=5,error_after=2", "chat"),
     "fine": ("tokens=5", "chat"),
+    "flaky": ("tokens=2", "chat"),
     "picky-limited": ("fail=429,tokens=2", "chat"),
     "picky-fine": ("tokens=3", "chat"),
     "no-logprobs": ("tokens=6", "chat"),
@@ -124,6 +126,8 @@ FALLBACK_ROUTES: dict[str, tuple[list[str], dict[str, JsonValue]]] = {
         ["silent", "silent-too", "fine"],
         {"connectMs": 400, "firstByteMs": 400, "idleMs": 400, "totalMs": 600},
     ),
+    "flaky-first": (["flaky", "fine"], PATIENT),
+    "all-down": (["down", "limited"], PATIENT),
     "embeddings-after-503": (["embeds-down", "embeds"], PATIENT),
 }
 """Routes whose first target fails, the targets in order of priority, and their timeouts."""
@@ -227,15 +231,35 @@ def authenticator() -> Authenticator:
     return Authenticator(SECRETS.peppered, (), SystemClock())
 
 
-def _dataplane(runtime: Runtime, max_request_bytes: int) -> ASGIApp:
-    current = Current(lambda: HttpcoreClient(allow_private=True), SystemClock(), runtime)
+def never_opening() -> Health:
+    """Breakers that never open and a budget that never runs out.
+
+    The gateways here are shared by many tests, which must not depend on what earlier ones did
+    to a breaker. The tests of breakers and budgets start gateways of their own.
+    """
+    return Health(
+        BreakerRules(consecutive_failures=10**9, min_attempts=10**9),
+        BudgetRules(min_per_second=10**9),
+        SystemClock().monotonic,
+    )
+
+
+def dataplane(
+    runtime: Runtime, max_request_bytes: int = MAX_REQUEST_BYTES, health: Health | None = None
+) -> ASGIApp:
+    current = Current(
+        lambda: HttpcoreClient(allow_private=True),
+        SystemClock(),
+        runtime,
+        health=health or never_opening(),
+    )
     return with_key(Dataplane(current, authenticator(), max_request_bytes=max_request_bytes).app())
 
 
 @pytest.fixture(scope="session")
 def gateway(snapshot: Snapshot) -> Iterator[str]:
     runtime = build_runtime(snapshot, SECRETS.keyring, SystemClock())
-    with running(_dataplane(runtime, MAX_REQUEST_BYTES)) as url:
+    with running(dataplane(runtime, MAX_REQUEST_BYTES)) as url:
         yield url
 
 
@@ -246,7 +270,7 @@ def watched_gateway(snapshot: Snapshot) -> Iterator[tuple[Slot, str]]:
     Another app can take its place in the slot, to check that this works.
     """
     slot = Slot()
-    slot.app = _dataplane(build_runtime(snapshot, SECRETS.keyring, SystemClock()), 32 * 1024 * 1024)
+    slot.app = dataplane(build_runtime(snapshot, SECRETS.keyring, SystemClock()), 32 * 1024 * 1024)
 
     async def watched(scope: Scope, receive: Receive, send: Send) -> None:
         loop = asyncio.get_running_loop()

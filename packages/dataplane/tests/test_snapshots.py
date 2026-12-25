@@ -242,6 +242,23 @@ def runtime_of(
     return build_runtime(Snapshot.of(config(keyring, routes=routes), version), keyring, CLOCK)
 
 
+async def test_breakers_and_budgets_outlive_a_runtime(keyring: crypto.Keyring) -> None:
+    current = Current(Client, CLOCK)
+    both = {"targets": [{"deployment": "small"}, {"deployment": "big"}]}
+    first = runtime_of(keyring, 1, {"chat": both, "other": both})
+    await current.swap(first)
+    small, big = (first.routes["chat"].targets[name].id for name in ("small", "big"))
+    breaker, budget = current.health.breaker(small), current.health.budget(first.routes["chat"].id)
+    removed = current.health.breaker(big)
+    gone = current.health.budget(first.routes["other"].id)
+    await current.swap(runtime_of(keyring, 2, {"chat": {"targets": [{"deployment": "small"}]}}))
+    assert current.health.breaker(small) is breaker
+    assert current.health.budget(first.routes["chat"].id) is budget
+    assert current.health.budget(first.routes["other"].id) is not gone
+    assert current.health.breaker(big) is not removed
+    await current.aclose()
+
+
 async def test_a_request_keeps_the_runtime_it_started_with(keyring: crypto.Keyring) -> None:
     clients: list[Client] = []
 

@@ -34,7 +34,7 @@ from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
 from tallygate.providers.offload import offload
 from tallygate.providers.param_support import apply_support
-from tallygate.routing.attempts import Attempts, Timing
+from tallygate.routing.attempts import Attempts, Guards, Timing
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from starlette.requests import Request
     from starlette.types import ASGIApp, Receive, Scope, Send
 
-    from tallygate.config.documents import Capability
     from tallygate.config.snapshot import SnapshotKey
     from tallygate.core.clock import Clock
     from tallygate.dataplane.auth import Authenticator, Use
@@ -131,9 +130,7 @@ class Dataplane:
             check_route(key, asked.model)
             route = runtime.route(asked.model)
             calls = self._calls(runtime, route, asked)
-            attempts = Attempts(
-                calls, route.policy, name=lambda call: call.target.name, timing=self._timing
-            )
+            attempts = self._attempts(route, calls, lambda call: call.target)
             # Filled in for the target that answers, before anything is sent.
             headers: dict[str, str] = {}
 
@@ -197,7 +194,9 @@ class Dataplane:
             body = await self._body(request)
             asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
             check_route(key, asked.model)
-            attempts = self._attempts(runtime.route(asked.model), "embeddings")
+            route = runtime.route(asked.model)
+            targets = route.order("embeddings", self._timing.draw)
+            attempts = self._attempts(route, targets, lambda target: target)
 
             async def once(target: Target, timeouts: Timeouts) -> Answer:
                 adapter = self._current.adapter(runtime, target)
@@ -208,9 +207,19 @@ class Dataplane:
                 answer = await attempts.call(once)
         return _json(answer.body)
 
-    def _attempts(self, route: ModelRoute, capability: Capability) -> Attempts[Target]:
-        targets = route.order(capability, self._timing.draw)
-        return Attempts(targets, route.policy, name=lambda target: target.name, timing=self._timing)
+    def _attempts[T](
+        self, route: ModelRoute, targets: list[T], of: Callable[[T], Target]
+    ) -> Attempts[T]:
+        health = self._current.health
+        return Attempts(
+            targets,
+            route.policy,
+            name=lambda one: of(one).name,
+            timing=self._timing,
+            guards=Guards(
+                breaker=lambda one: health.breaker(of(one).id), budget=health.budget(route.id)
+            ),
+        )
 
     async def _models(self, request: Request) -> Response:
         async with self._current.lease() as runtime:

@@ -63,7 +63,8 @@ Providers fail in ways a client cannot fix by itself: rate limits, overload, slo
 - Each deployment has a breaker in each gateway process.
 - It opens after 5 failed attempts in a row, or when at least half of at least 20 attempts in the last 10 seconds have failed. It stays open for 30 seconds, then lets one attempt through as a probe. A probe that succeeds closes it, and one that fails opens it again.
 - A failure is a `rate_limited`, `overloaded`, `timeout`, `server_error` or `auth_error` attempt. A bad request, filtered content or too long a context says something about the request, not the deployment, so they do not count. Neither does a client that leaves, or an attempt cut short by the request's own deadline.
-- A target whose breaker is open is skipped. That costs no attempt and no retry budget. When every target is open, the request fails at once with `503` and a `Retry-After` until the earliest probe.
+- A streamed attempt counts once, when it ends: a success if it finishes, a failure if it breaks, even after it has started, and neither if the caller stops reading. A probe that streams closes the breaker as soon as it starts to answer, so that others need not wait for its end; how it ends still counts. An attempt that started before the breaker opened or closed is not counted after it, and is never taken for the probe.
+- A target whose breaker is open is skipped. That costs no attempt and no retry budget. When every target is open, the request fails at once with `503` and a `Retry-After` until the earliest probe, at least a second. After an attempt has failed, it ends with that failure instead.
 - Breakers and budgets live outside the config the gateway serves from, so they survive a new snapshot. Those of deployments and routes that were removed are dropped.
 - The numbers are gateway settings, not deployment fields.
 

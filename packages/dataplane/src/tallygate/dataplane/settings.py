@@ -16,6 +16,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from tallygate.config.types import SecretSource, comma_separated
+from tallygate.routing.health import BreakerRules, BudgetRules
 
 
 class DataplaneSettings(BaseSettings):
@@ -60,6 +61,35 @@ class DataplaneSettings(BaseSettings):
     """The largest request body to accept. Larger ones get a 413 error."""
     max_connections: PositiveInt = 1000
     """The most connections to open to one provider. Each request in progress uses one."""
+    retry_budget_percent: Annotated[float, Field(ge=0, le=100)] = 20
+    """Retries and fallbacks of a route, as a share of its requests in the last 10 seconds, in
+    each gateway process. More are refused, and the caller gets the last error."""
+    retry_budget_per_second: Annotated[float, Field(ge=0)] = 10
+    """Retries a second that a route may make whatever its traffic, so that a quiet route can
+    still fall back."""
+    breaker_failures: Annotated[int, Field(ge=1)] = 5
+    """Failed attempts in a row that open a deployment's circuit breaker."""
+    breaker_failure_rate: Annotated[float, Field(gt=0, le=1)] = 0.5
+    """The share of failed attempts in the last 10 seconds that opens it."""
+    breaker_min_attempts: Annotated[int, Field(ge=1)] = 20
+    """The fewest attempts in the last 10 seconds for that share to count."""
+    breaker_open_seconds: Annotated[float, Field(gt=0, le=3600)] = 30
+    """How long an open breaker keeps requests away before it lets one through to try."""
+
+    @property
+    def breaker_rules(self) -> BreakerRules:
+        return BreakerRules(
+            consecutive_failures=self.breaker_failures,
+            failure_rate=self.breaker_failure_rate,
+            min_attempts=self.breaker_min_attempts,
+            open_seconds=self.breaker_open_seconds,
+        )
+
+    @property
+    def budget_rules(self) -> BudgetRules:
+        return BudgetRules(
+            percent=self.retry_budget_percent, min_per_second=self.retry_budget_per_second
+        )
 
     @property
     def internal_secret(self) -> SecretSource:
