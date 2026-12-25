@@ -198,8 +198,12 @@ def either(options: list[str]) -> str:
 
 def number_range(schema: Schema) -> str:
     low, high = schema.get("minimum"), schema.get("maximum")
-    if schema.get("exclusiveMinimum") == 0:
-        low = 1
+    above = schema.get("exclusiveMinimum")
+    if isinstance(above, int) and schema.get("type") == "integer":
+        low = above + 1
+    elif above is not None:
+        # A number above 0 can be 0.5, so it cannot be written as a range from 1.
+        return f", above {above}" if high is None else f", above {above}, up to {high}"
     if low is None:
         return ""
     return f", {low} or more" if high is None else f", {low} to {high}"
