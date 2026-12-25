@@ -58,3 +58,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - Circuit breakers per deployment, which skip a deployment that keeps failing and let one request through to try it again, and a retry budget per route that caps retries and fallbacks at a share of its traffic. Their numbers are `TALLYGATE_DATAPLANE_BREAKER_*` and `TALLYGATE_DATAPLANE_RETRY_BUDGET_*` settings.
 - `POST /admin/v1/routes/{name}/resolve`, which shows the deployments a request for a route would try, in order, with their priorities and weights.
 - An `x-tallygate-timeout-ms` request header that makes the route's total timeout shorter for that request.
+- Fault-injection tests against real gateway and fake provider processes: fallback on 429, 5xx and timeouts, a breaker that opens and closes again when its provider is back, the retry budget, and no retry after a stream's first content.

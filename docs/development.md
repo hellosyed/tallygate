@@ -52,7 +52,7 @@ Every port is bound to loopback, because these logins are only suitable for a lo
 | `just test` | Unit tests | Nothing |
 | `just test --cov` | Unit tests, failing below 85 percent coverage of the core packages, as CI does | Nothing |
 | `just test-integration` | Tests against real datastores in throwaway containers | Docker |
-| `just e2e` | The OpenAI SDK against a real gateway and fake provider | Nothing |
+| `just e2e` | The OpenAI SDK, and injected faults, against a real gateway and fake provider | Nothing |
 | `just live` | The adapters against the real APIs of Anthropic and OpenAI, for a few cents. It skips providers without a key in `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | Keys |
 | `just load` | A measurement of the time the gateway adds. It takes about seven minutes, and the numbers are only good for comparing | Nothing |
 | `just docs` | A strict build of this site | Nothing |
