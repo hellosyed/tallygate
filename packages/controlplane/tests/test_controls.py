@@ -96,6 +96,56 @@ async def test_routes(client: httpx2.AsyncClient, admin: dict[str, str]) -> None
     ).status_code == 204
 
 
+async def test_resolving_a_route_shows_its_order(
+    client: httpx2.AsyncClient, admin: dict[str, str]
+) -> None:
+    spare = DEPLOYMENT | {"upstreamModel": "spare", "enabled": False}
+    off = {"name": "off", "spec": spare}
+    made = await client.post(f"{V1}/deployments", headers=admin, json=off)
+    assert made.status_code == 201, made.text
+    targets = [
+        {"deployment": "small", "priority": 2, "weight": 1},
+        {"deployment": "off", "priority": 1, "weight": 5},
+        {"deployment": "large", "priority": 2, "weight": 3},
+    ]
+    spec: dict[str, object] = {"targets": targets, "retry": {"maxAttempts": 2}}
+    route = {"name": "chat", "spec": spec}
+    assert (await client.post(f"{V1}/routes", headers=admin, json=route)).status_code == 201
+
+    resolved = await client.post(f"{V1}/routes/chat/resolve", headers=admin)
+    assert resolved.status_code == 200, resolved.text
+    answer = resolved.json()
+    # Equal priorities in the order listed; the disabled deployment is not tried.
+    assert [(t["deployment"], t["priority"]) for t in answer["targets"]] == [
+        ("small", 2),
+        ("large", 2),
+    ]
+    assert answer["targets"][0] | {"weight": 0} == {
+        "deployment": "small",
+        "provider": "fake",
+        "upstreamModel": "small",
+        "priority": 2,
+        "weight": 0,
+    }
+    assert answer["disabled"] == ["off"]
+    assert answer["enabled"] is True
+    assert answer["retry"]["maxAttempts"] == 2
+    assert answer["timeouts"]["totalMs"] == 300_000
+    assert "not included" in answer["breakers"]
+
+    routes = (await client.get(f"{V1}/routes", headers=admin)).json()["items"]
+    weighted = {"spec": spec | {"strategy": "weighted"}}
+    changed = await client.put(f"{V1}/routes/{routes[0]['id']}", headers=admin, json=weighted)
+    assert changed.status_code == 200, changed.text
+    for _ in range(3):
+        answer = (await client.post(f"{V1}/routes/chat/resolve", headers=admin)).json()
+        assert [t["deployment"] for t in answer["targets"]] == ["large", "small"], "by weight"
+
+    missing = await client.post(f"{V1}/routes/nope/resolve", headers=admin)
+    assert missing.status_code == 404
+    assert missing.json()["error"]["type"] == "not_found"
+
+
 async def test_limits_and_budgets(
     client: httpx2.AsyncClient, admin: dict[str, str], world: World, seed: Seed
 ) -> None:

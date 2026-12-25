@@ -195,4 +195,6 @@ Each gateway process keeps a circuit breaker for every deployment and a retry bu
 - **When every deployment of a route is open**, the caller gets `503 upstream_overloaded` at once, with `Retry-After` set to when the first one will be tried again, at least a second.
 - **The retry budget** lets a route's retries and fallbacks be at most 20 percent of its requests over the last 10 seconds, plus 10 a second that are always allowed. Past that, the caller gets the failure without another attempt, so an outage cannot multiply the load on the providers that are left.
 
+To see the order in which a route's deployments are tried, ask the control plane: `POST /admin/v1/routes/{name}/resolve`. It shows the stored config, not the breakers of any gateway process.
+
 The numbers are [settings](../reference/settings.md): `TALLYGATE_DATAPLANE_BREAKER_FAILURES`, `..._BREAKER_FAILURE_RATE`, `..._BREAKER_MIN_ATTEMPTS`, `..._BREAKER_OPEN_SECONDS`, `..._RETRY_BUDGET_PERCENT` and `..._RETRY_BUDGET_PER_SECOND`.

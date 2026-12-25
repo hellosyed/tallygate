@@ -118,6 +118,21 @@ def test_a_misspelt_argument_is_refused() -> None:
     }
 
 
+async def test_a_name_in_the_path_is_quoted(server: Server, admin: AdminClient) -> None:
+    resolution = {
+        "route": "a",
+        "enabled": True,
+        "strategy": "priority",
+        "targets": [],
+        "disabled": [],
+        "retry": {},
+        "timeouts": {},
+    }
+    server.answers.append(httpx2.Response(200, json=resolution))
+    await admin.resolve_route("../keys?x=")
+    assert server.sent[0].url.raw_path == b"/admin/v1/routes/..%2Fkeys%3Fx%3D/resolve"
+
+
 async def test_a_redirected_delete_did_not_happen(server: Server, admin: AdminClient) -> None:
     server.answers.append(httpx2.Response(301, headers={"location": "https://other.test/"}))
     with pytest.raises(AdminApiError) as raised:

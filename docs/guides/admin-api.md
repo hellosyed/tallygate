@@ -84,7 +84,7 @@ Teams, projects and the other named resources look the same. Their `spec` is the
 | `/keys` | Gateway keys: create, change, rotate and revoke. |
 | `/credentials` | Providers' API keys. Write-only. |
 | `/providers`, `/deployments` | Where requests go, and the models there with their prices. Everyone signed in can read them. |
-| `/routes` | The names requests ask for, and the deployments that answer. Everyone signed in can read them. |
+| `/routes` | The names requests ask for, and the deployments that answer. Everyone signed in can read them. `POST /routes/{name}/resolve` shows the order in which a request tries them. |
 | `/policies` | Plugins such as guardrails, and the scopes they are bound to. |
 | `/rate-limits`, `/budgets` | Limits on requests, tokens and spending, for a scope. |
 | `/admin-tokens` | Tokens for scripts to call this API. |

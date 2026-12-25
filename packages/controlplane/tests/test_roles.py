@@ -330,6 +330,9 @@ CALLS: dict[tuple[str, str], Call | list[Call]] = {
         body=lambda _: {"spec": ROUTE_SPEC | {"strategy": "weighted"}},
     ),
     ("DELETE", f"{V1}/routes/{{route_id}}"): Call(team=None, path=one("route_id", "spare_route")),
+    ("POST", f"{V1}/routes/{{alias}}/resolve"): Call(
+        team=None, path=lambda cast: {"alias": cast.catalogue.route.name}
+    ),
     ("GET", f"{V1}/policies"): Call(team=None),
     ("POST", f"{V1}/policies"): Call(team=None, body=lambda c: {"name": "new", "spec": policy(c)}),
     ("GET", f"{V1}/policies/{{policy_id}}"): Call(team=None, path=one("policy_id", "policy")),
