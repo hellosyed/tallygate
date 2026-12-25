@@ -182,9 +182,12 @@ spec:
 - A failed attempt is tried again when its kind is in `retryOn`, on the next target. After the last target it starts again at the first. `maxAttempts` counts every attempt, the first included. Other failures, such as a request the provider refuses, go straight to the caller.
 - Moving to a deployment not tried yet does not wait. Trying one again waits `initialMs`, doubling each time up to `maxMs`, and at least as long as the provider's `Retry-After`. With `full` jitter the wait is a random part of that.
 - `totalMs` is for the whole request, every attempt and wait included. A wait that would go past it ends the request with the last error.
+- A request can make `totalMs` shorter for itself with an `x-tallygate-timeout-ms` header, in milliseconds. It cannot make it longer: a larger number gets the route's. A value that is not a whole number from 1 is refused with `400`.
 - A stream is tried again only until it has sent something to read. After that, a failure ends the stream with an error event, because the caller has already seen part of the answer.
 - When every attempt fails, the caller gets the last attempt's error.
 - A target that cannot do what the request needs, such as embeddings, or that refuses one of its parameters, is skipped for it.
+
+To see the order in which a route's deployments are tried, ask the control plane: `POST /admin/v1/routes/{name}/resolve`. It shows the stored config, not the breakers of any gateway process.
 
 ### Circuit breakers and the retry budget
 
@@ -194,7 +197,5 @@ Each gateway process keeps a circuit breaker for every deployment and a retry bu
 - **An open breaker** keeps requests away for 30 seconds, then lets one through. If that one works the breaker closes, and if not it stays open for another 30 seconds. A stream works once it starts to answer. Skipping a deployment uses no attempt.
 - **When every deployment of a route is open**, the caller gets `503 upstream_overloaded` at once, with `Retry-After` set to when the first one will be tried again, at least a second.
 - **The retry budget** lets a route's retries and fallbacks be at most 20 percent of its requests over the last 10 seconds, plus 10 a second that are always allowed. Past that, the caller gets the failure without another attempt, so an outage cannot multiply the load on the providers that are left.
-
-To see the order in which a route's deployments are tried, ask the control plane: `POST /admin/v1/routes/{name}/resolve`. It shows the stored config, not the breakers of any gateway process.
 
 The numbers are [settings](../reference/settings.md): `TALLYGATE_DATAPLANE_BREAKER_FAILURES`, `..._BREAKER_FAILURE_RATE`, `..._BREAKER_MIN_ATTEMPTS`, `..._BREAKER_OPEN_SECONDS`, `..._RETRY_BUDGET_PERCENT` and `..._RETRY_BUDGET_PER_SECOND`.

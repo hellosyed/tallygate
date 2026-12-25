@@ -8,8 +8,10 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import httpx2
+import pytest
 
 from tallygate.core.clock import SystemClock
+from tallygate.dataplane.app import TIMEOUT_MS
 from tallygate.dataplane.runtime import build_runtime
 from tallygate.routing.health import BreakerRules, BudgetRules, Health
 from tallygate.testing.fake_provider.app import FakeProvider
@@ -143,3 +145,28 @@ def test_a_budget_is_a_share_of_the_routes_traffic(
     # Retries may be half of the requests, which are counted before their retry: the second,
     # fourth and sixth requests may fall back.
     assert answers == [502, 200, 502, 200, 502, 200]
+
+
+@pytest.mark.parametrize(
+    ("model", "stream"),
+    [("waits", False), ("thinks", True), ("trickles", True)],
+    ids=["once", "before-the-stream-starts", "after-it-starts"],
+)
+def test_a_caller_that_asks_for_a_short_timeout_opens_no_breaker(
+    snapshot: Snapshot, upstream: tuple[Slot, str], model: str, stream: bool
+) -> None:
+    upstream[0].app = FakeProvider()
+    quick = {TIMEOUT_MS: "200"}
+    with gateway(snapshot, BreakerRules(consecutive_failures=1), NO_LIMIT) as client:
+        # The deployment is slow, not failing: one caller in a hurry must not take it away from
+        # everyone else.
+        for _ in range(3):
+            response = client.post(CHAT, json=chat(model, stream=stream), headers=quick)
+            if model == "trickles":
+                assert response.status_code == 200, "it started, and ends with an error event"
+                assert "upstream_timeout" in response.text
+            else:
+                assert error(response)["code"] == "upstream_timeout"
+        # A deployment that misses the route's own first-byte timeout is failing, though.
+        assert error(client.post(CHAT, json=chat("slow-headers")))["code"] == "upstream_timeout"
+        assert error(client.post(CHAT, json=chat("slow-headers")))["code"] == "upstream_overloaded"
