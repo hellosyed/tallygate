@@ -2,7 +2,7 @@
 
 A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platform team runs shared infrastructure: config in git, hard budgets per team, and nothing slow on the request path.
 
-> **Status: early development.** The design, the tooling, the core types and the [config format](docs/reference/config-documents.md) are in place. A first version of the gateway [runs on your machine](docs/guides/gateway.md). It has no authentication, limits or budgets yet, so it is not ready for real traffic.
+> **Status: early development.** The design, the tooling, the core types and the [config format](docs/reference/config-documents.md) are in place. A first version of the gateway [runs on your machine](docs/guides/gateway.md). It checks keys, retries and falls back, but has no limits or budgets yet, so it is not ready for real traffic.
 
 ## What works today
 
@@ -10,6 +10,7 @@ A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platfo
 - OpenAI, vLLM, Ollama and other OpenAI-compatible servers as providers.
 - Claude models behind the same format, including images, streaming, structured output, thinking and tool calls. Tool calls, like the rest of it, were built and tested from Anthropic's documentation and are **not yet verified against the live API**.
 - Parameters that a model refuses, such as `temperature` on current Claude models, are dropped, and a response header names them. [Each deployment can change that](docs/guides/gateway.md).
+- Routes with several deployments, by priority or by weight, with retries and fallbacks when a provider is rate limited, overloaded, slow or down. [How they work](docs/guides/gateway.md#retries-and-fallbacks).
 
 ## What it will do
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import re
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from starlette.applications import Starlette
@@ -33,9 +34,10 @@ from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
 from tallygate.providers.offload import offload
 from tallygate.providers.param_support import apply_support
+from tallygate.routing.attempts import Attempts, Timing
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Callable, Mapping
     from contextlib import AbstractAsyncContextManager
 
     from starlette.requests import Request
@@ -46,6 +48,9 @@ if TYPE_CHECKING:
     from tallygate.core.clock import Clock
     from tallygate.dataplane.auth import Authenticator, Use
     from tallygate.dataplane.runtime import Current, Runtime, Target
+    from tallygate.dataplane.runtime import Route as ModelRoute
+    from tallygate.providers.adapter import Answer, Deployment, ProviderAdapter, StreamPart
+    from tallygate.providers.http import Timeouts
 
 DROPPED_PARAMS = "x-tallygate-dropped-params"
 """A response header with the parameters that the model does not take (ADR 0009)."""
@@ -65,6 +70,7 @@ class Dataplane:
         lifespan: Callable[[], AbstractAsyncContextManager[None]] | None = None,
     ) -> None:
         clock = clock or SystemClock()
+        self._timing = Timing(monotonic=clock.monotonic)
         self._current = current
         self._auth = authenticator
         self._max_request_bytes = max_request_bytes
@@ -123,21 +129,67 @@ class Dataplane:
                 lambda: parse_request(ChatCompletionRequest, body), size=len(body)
             )
             check_route(key, asked.model)
-            target = _with(runtime.target(asked.model), "chat", asked.model)
-            asked, dropped = apply_support(asked, target.param_support)
-            headers = {DROPPED_PARAMS: _names(dropped)} if dropped else {}
-            adapter = self._current.adapter(runtime, target)
+            route = runtime.route(asked.model)
+            calls = self._calls(runtime, route, asked)
+            attempts = Attempts(
+                calls, route.policy, name=lambda call: call.target.name, timing=self._timing
+            )
+            # Filled in for the target that answers, before anything is sent.
+            headers: dict[str, str] = {}
+
+            def deployment(call: _Call, timeouts: Timeouts) -> Deployment:
+                headers.clear()
+                headers.update(call.headers)
+                return replace(call.target.deployment, timeouts=timeouts)
+
             if asked.stream:
+
+                def attempt(
+                    call: _Call, timeouts: Timeouts
+                ) -> AbstractAsyncContextManager[AsyncIterator[StreamPart]]:
+                    upstream = deployment(call, timeouts)
+                    return call.adapter.stream(call.request, upstream, size=len(body))
+
+                @asynccontextmanager
+                async def answering() -> AsyncIterator[AsyncIterator[StreamPart]]:
+                    async with attempts.stream(attempt) as answer:
+                        yield answer.parts
+
                 # The stream keeps the runtime until it ends.
-                stream = ChatStream(
-                    adapter.stream(asked, target.deployment, size=len(body)), headers
-                )
-                return _Holding(stream, stack.pop_all())
+                return _Holding(ChatStream(answering(), headers), stack.pop_all())
+
+            async def once(call: _Call, timeouts: Timeouts) -> Answer:
+                upstream = deployment(call, timeouts)
+                return await call.adapter.chat(call.request, upstream, size=len(body))
+
             async with until_disconnect(request.receive):
-                answer = await adapter.chat(asked, target.deployment, size=len(body))
+                answer = await attempts.call(once)
         response = _json(answer.body)
         response.headers.update(headers)
         return response
+
+    def _calls(
+        self, runtime: Runtime, route: ModelRoute, asked: ChatCompletionRequest
+    ) -> list[_Call]:
+        """The request for each target, with that target's parameter support (ADR 0009).
+
+        A target that refuses one of the parameters is left out, as one without the capability
+        is. A target the caller did not choose must not turn a failure that the caller can
+        retry into a refusal.
+        """
+        calls: list[_Call] = []
+        refusals: list[InvalidRequestError] = []
+        for target in route.order("chat", self._timing.draw):
+            try:
+                sent, dropped = apply_support(asked, target.param_support)
+            except InvalidRequestError as error:
+                refusals.append(error)
+                continue
+            headers = {DROPPED_PARAMS: _names(dropped)} if dropped else {}
+            calls.append(_Call(target, self._current.adapter(runtime, target), sent, headers))
+        if not calls:
+            raise refusals[0]
+        return calls
 
     async def _embeddings(self, request: Request) -> Response:
         async with self._current.lease() as runtime:
@@ -145,11 +197,20 @@ class Dataplane:
             body = await self._body(request)
             asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
             check_route(key, asked.model)
-            target = _with(runtime.target(asked.model), "embeddings", asked.model)
-            adapter = self._current.adapter(runtime, target)
+            attempts = self._attempts(runtime.route(asked.model), "embeddings")
+
+            async def once(target: Target, timeouts: Timeouts) -> Answer:
+                adapter = self._current.adapter(runtime, target)
+                deployment = replace(target.deployment, timeouts=timeouts)
+                return await adapter.embed(asked, deployment, size=len(body))
+
             async with until_disconnect(request.receive):
-                answer = await adapter.embed(asked, target.deployment, size=len(body))
+                answer = await attempts.call(once)
         return _json(answer.body)
+
+    def _attempts(self, route: ModelRoute, capability: Capability) -> Attempts[Target]:
+        targets = route.order(capability, self._timing.draw)
+        return Attempts(targets, route.policy, name=lambda target: target.name, timing=self._timing)
 
     async def _models(self, request: Request) -> Response:
         async with self._current.lease() as runtime:
@@ -157,7 +218,7 @@ class Dataplane:
             created = int(runtime.loaded_at.timestamp())
             models = [
                 Model(id=alias, object="model", created=created, owned_by="tallygate")
-                for alias in sorted(runtime.targets)
+                for alias in sorted(runtime.routes)
                 if may_use(key, alias)
             ]
         return _json(to_json(ModelList(object="list", data=models)))
@@ -181,10 +242,14 @@ class Dataplane:
         return b"".join(chunks)
 
 
-def _with(target: Target, capability: Capability, alias: str) -> Target:
-    if capability not in target.capabilities:
-        raise InvalidRequestError(f"The model '{alias}' does not support this.", param="model")
-    return target
+@dataclass(frozen=True, slots=True)
+class _Call:
+    """A chat request as one target gets it."""
+
+    target: Target
+    adapter: ProviderAdapter
+    request: ChatCompletionRequest
+    headers: Mapping[str, str]
 
 
 class _Holding:

@@ -292,7 +292,8 @@ class Target(ConfigModel):
 
 class Backoff(ConfigModel):
     initial_ms: PositiveInt = 200
-    """The wait before the second attempt. It doubles for each one after that."""
+    """The wait before a deployment is tried again in the same request. It doubles each time
+    after that. Moving to a deployment not yet tried does not wait."""
     max_ms: PositiveInt = 2_000
     """The longest wait."""
     jitter: Literal["full", "none"] = "full"

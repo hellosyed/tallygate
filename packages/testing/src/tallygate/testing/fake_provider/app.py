@@ -49,6 +49,8 @@ class Stats:
     """Answered with an error, or broken on purpose."""
     cancelled: int = 0
     """The client left before the end."""
+    models: dict[str, int] = field(default_factory=dict)
+    """Requests by the model they asked for, to see which deployments a gateway tried."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +123,8 @@ class FakeProvider:
         try:
             body = _object(raw)
             self.last_request = Received(path, dict(request.headers), body)
+            model = text(body, "model")
+            self.stats.models[model] = self.stats.models.get(model, 0) + 1
             script = _script(request, body)
             await _pause(script.latency)
             if script.fail and self._random.random() < script.fail.probability:

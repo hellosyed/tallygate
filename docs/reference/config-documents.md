@@ -202,7 +202,7 @@ spec:
 | `spec.targets[].weight` | integer, 1 or more | `1` | For the `weighted` strategy: this target's share of traffic, relative to the others. |
 | `spec.retry.maxAttempts` | integer, 1 to 10 | `3` | The most attempts for one request over all targets, including the first. |
 | `spec.retry.retryOn` | list of `rate_limited`, `overloaded`, `timeout`, `server_error`, `auth_error`, `bad_request`, `content_filtered` or `context_length` | `["rate_limited", "overloaded", "timeout", "server_error"]` | The kinds of failure worth another attempt. |
-| `spec.retry.backoff.initialMs` | integer, 1 or more | `200` | The wait before the second attempt. It doubles for each one after that. |
+| `spec.retry.backoff.initialMs` | integer, 1 or more | `200` | The wait before a deployment is tried again in the same request. It doubles each time after that. Moving to a deployment not yet tried does not wait. |
 | `spec.retry.backoff.maxMs` | integer, 1 or more | `2000` | The longest wait. |
 | `spec.retry.backoff.jitter` | `full` or `none` | `full` | `full` waits a random part of the time, so that clients do not retry in step. |
 | `spec.timeouts.connectMs` | integer, 1 or more | `2000` | To open a connection to the provider. |

@@ -46,7 +46,8 @@ class Backoff(ApiModel):
     )
     initial_ms: Annotated[int, Field(gt=0)] = 200
     """
-    The wait before the second attempt. It doubles for each one after that.
+    The wait before a deployment is tried again in the same request. It doubles each time
+    after that. Moving to a deployment not yet tried does not wait.
     """
     max_ms: Annotated[int, Field(gt=0)] = 2000
     """

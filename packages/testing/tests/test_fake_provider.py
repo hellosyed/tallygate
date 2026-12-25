@@ -384,6 +384,7 @@ def test_the_counters_can_be_read_over_http(client: httpx2.Client, provider: Fak
         "completed": 1,
         "failed": 1,
         "cancelled": 0,
+        "models": {"fake/": 1, "fake/fail=500": 1},
     }
 
 

@@ -12,6 +12,7 @@ from starlette.requests import ClientDisconnect
 from tallygate.core.errors import GatewayError, error_reply
 from tallygate.core.openai.base import to_json
 from tallygate.providers.sse import DONE, encode
+from tallygate.routing.attempts import commits
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Mapping
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_MAX_HELD = 100
 _HEADERS = [
     (b"content-type", b"text/event-stream; charset=utf-8"),
     (b"cache-control", b"no-cache"),
@@ -63,8 +63,9 @@ async def until_disconnect(receive: Receive) -> AsyncGenerator[None]:
 class ChatStream:
     """An ASGI response with the chunks of a chat completion.
 
-    The status goes out with the first part that has any content. Until then a failure can
-    still become a proper error response, which clients know how to retry.
+    The status goes out once the stream commits (ADR 0023). Until then a failure can still
+    become a proper error response, which clients know how to retry. `headers` is read then,
+    so that it can describe the attempt that answered.
     """
 
     def __init__(
@@ -75,10 +76,7 @@ class ChatStream:
         farewell_seconds: float = 5.0,
     ) -> None:
         self._parts = parts
-        self._headers = [
-            *_HEADERS,
-            *((name.encode(), value.encode()) for name, value in (headers or {}).items()),
-        ]
+        self._extra = {} if headers is None else headers
         self._farewell_seconds = farewell_seconds
         self._started = False
 
@@ -103,24 +101,28 @@ class ChatStream:
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def _send_all(self, parts: AsyncIterator[StreamPart], send: Send) -> None:
-        held: list[bytes] = []
+        held: list[StreamPart] = []
         async for part in parts:
             if self._started:
                 if part.data:
                     await _write(send, part.data)
                 continue
-            held.append(part.data)
-            if part.has_content or len(held) == _MAX_HELD:
+            held.append(part)
+            if commits(held):
                 await self._start(send)
-                await _write(send, b"".join(held))
+                await _write(send, b"".join(one.data for one in held))
                 held.clear()
         if not self._started:
             await self._start(send)
-        await _write(send, b"".join(held) + DONE)
+        await _write(send, b"".join(one.data for one in held) + DONE)
 
     async def _start(self, send: Send) -> None:
         self._started = True
-        await send({"type": "http.response.start", "status": 200, "headers": self._headers})
+        headers = [
+            *_HEADERS,
+            *((name.encode(), value.encode()) for name, value in self._extra.items()),
+        ]
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
 
 
 async def _write(send: Send, data: bytes) -> None:

@@ -14,12 +14,18 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from tallygate.config import crypto
-from tallygate.core.errors import ModelNotFoundError, NotReadyError, RouteUnavailableError
+from tallygate.config.order import in_order
+from tallygate.core.errors import (
+    InvalidRequestError,
+    ModelNotFoundError,
+    NotReadyError,
+    RouteUnavailableError,
+)
 from tallygate.providers.adapter import Deployment as UpstreamDeployment
 from tallygate.providers.adapter import Endpoint
-from tallygate.providers.http import Timeouts
 from tallygate.providers.param_support import Handling, ParamSupport
 from tallygate.providers.registry import UnknownProviderError, adapter_type
+from tallygate.routing.attempts import Policy
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
@@ -30,7 +36,7 @@ if TYPE_CHECKING:
     from tallygate.config.snapshot import Entry, Snapshot, SnapshotCredential, SnapshotKey
     from tallygate.core.clock import Clock
     from tallygate.providers.adapter import ProviderAdapter
-    from tallygate.providers.http import UpstreamClient
+    from tallygate.providers.http import Timeouts, UpstreamClient
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +47,10 @@ class RouteError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Target:
-    """Where requests for one model alias go."""
+    """One deployment that a route can send requests to."""
 
+    name: str
+    """The deployment's."""
     adapter: type[ProviderAdapter]
     endpoint: Endpoint
     deployment: UpstreamDeployment
@@ -51,9 +59,34 @@ class Target:
 
 
 @dataclass(frozen=True, slots=True)
-class Runtime:
+class Route:
+    """A model alias: its targets, and how to try them (ADR 0023)."""
+
+    name: str
+    spec: RouteSpec
     targets: Mapping[str, Target]
-    """By model alias: the routes that are enabled and could be set up."""
+    """By deployment name: those that are enabled and could be set up. Never empty."""
+    policy: Policy
+
+    def order(self, capability: Capability, draw: Callable[[], float]) -> list[Target]:
+        """The targets that can do this, the one to try first at the start."""
+        found = [
+            self.targets[target.deployment]
+            for target in in_order(self.spec, draw)
+            if target.deployment in self.targets
+        ]
+        able = [target for target in found if capability in target.capabilities]
+        if not able:
+            raise InvalidRequestError(
+                f"The model '{self.name}' does not support this.", param="model"
+            )
+        return able
+
+
+@dataclass(frozen=True, slots=True)
+class Runtime:
+    routes: Mapping[str, Route]
+    """By model alias: the routes that are enabled and have a target that could be set up."""
     unavailable: Mapping[str, str]
     """Routes that could not be set up, and why."""
     keys: Mapping[str, SnapshotKey]
@@ -64,8 +97,8 @@ class Runtime:
     adapters: dict[str, ProviderAdapter] = field(default_factory=dict)
     """By provider name, made when the runtime is first used."""
 
-    def target(self, alias: str) -> Target:
-        found = self.targets.get(alias)
+    def route(self, alias: str) -> Route:
+        found = self.routes.get(alias)
         if found is not None:
             return found
         if alias in self.unavailable:
@@ -73,8 +106,12 @@ class Runtime:
         raise ModelNotFoundError(f"The model '{alias[:100]}' does not exist.")
 
     @property
+    def all_targets(self) -> list[Target]:
+        return [target for route in self.routes.values() for target in route.targets.values()]
+
+    @property
     def providers(self) -> set[str]:
-        return {target.endpoint.name for target in self.targets.values()}
+        return {target.endpoint.name for target in self.all_targets}
 
 
 class Current:
@@ -110,7 +147,7 @@ class Current:
         # Its adapters hold this holder's clients, which close when no runtime needs them.
         if runtime.adapters:
             raise ValueError("a runtime can be installed once; build a new one")
-        for target in runtime.targets.values():
+        for target in runtime.all_targets:
             name = target.endpoint.name
             if name not in self._clients:
                 self._clients[name] = self._new_client()
@@ -163,19 +200,19 @@ def build_runtime(snapshot: Snapshot, keyring: crypto.Keyring, clock: Clock) -> 
         keyring=keyring,
         org=config.org,
     )
-    targets: dict[str, Target] = {}
+    routes: dict[str, Route] = {}
     unavailable: dict[str, str] = {}
     for route in config.routes:
         if not route.spec.enabled:
             continue
         try:
-            targets[route.name] = _target(route, parts)
+            routes[route.name] = _route(route, parts)
         except RouteError as error:
             unavailable[route.name] = str(error)
             logger.warning("route %s cannot be served: %s", route.name, error)
     _warn_about_what_is_not_enforced(snapshot)
     return Runtime(
-        targets=targets,
+        routes=routes,
         unavailable=unavailable,
         keys={key.prefix: key for key in config.keys},
         loaded_at=clock.now(),
@@ -193,16 +230,26 @@ class _Parts:
     org: UUID
 
 
-def _target(route: Entry[RouteSpec], parts: _Parts) -> Target:
-    spec = route.spec
-    if spec.strategy != "priority":
-        raise RouteError(f"the {spec.strategy} strategy is not supported yet")
-    for target in sorted(spec.targets, key=lambda target: target.priority):
-        deployment = parts.deployments.get(target.deployment)
-        if deployment is not None and deployment.spec.enabled:
-            break
-    else:
-        raise RouteError("no deployment of it is enabled")
+def _route(route: Entry[RouteSpec], parts: _Parts) -> Route:
+    """A target that cannot be set up is left out. The route needs one that can."""
+    policy = Policy.of(route.spec)
+    targets: dict[str, Target] = {}
+    problems: list[str] = []
+    for listed in route.spec.targets:
+        deployment = parts.deployments.get(listed.deployment)
+        if deployment is None or not deployment.spec.enabled:
+            continue
+        try:
+            targets[listed.deployment] = _target(deployment, policy.timeouts, parts)
+        except RouteError as error:
+            problems.append(f"{listed.deployment}: {error}")
+            logger.warning("route %s leaves out %s: %s", route.name, listed.deployment, error)
+    if not targets:
+        raise RouteError("; ".join(problems) or "no deployment of it is enabled")
+    return Route(name=route.name, spec=route.spec, targets=targets, policy=policy)
+
+
+def _target(deployment: Entry[DeploymentSpec], timeouts: Timeouts, parts: _Parts) -> Target:
     provider = parts.providers.get(deployment.spec.provider)
     if provider is None:
         raise RouteError(f"its provider {deployment.spec.provider} is missing")
@@ -217,8 +264,8 @@ def _target(route: Entry[RouteSpec], parts: _Parts) -> Target:
     if provider.spec.credential is not None:
         secret = _secret(parts.credentials.get(provider.spec.credential), parts.keyring, parts.org)
     settings = provider.spec.settings
-    timeouts = spec.timeouts
     return Target(
+        name=deployment.name,
         adapter=adapter,
         endpoint=Endpoint(
             name=provider.name,
@@ -230,12 +277,7 @@ def _target(route: Entry[RouteSpec], parts: _Parts) -> Target:
         ),
         deployment=UpstreamDeployment(
             model=deployment.spec.upstream_model,
-            timeouts=Timeouts(
-                connect=timeouts.connect_ms / 1000,
-                first_byte=timeouts.first_byte_ms / 1000,
-                idle=timeouts.idle_ms / 1000,
-                total=timeouts.total_ms / 1000,
-            ),
+            timeouts=timeouts,
             max_output_tokens=deployment.spec.max_output_tokens,
         ),
         capabilities=frozenset(deployment.spec.capabilities),
