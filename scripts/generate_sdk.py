@@ -296,6 +296,12 @@ def _method(path: str, verb: str, operation: Json) -> tuple[list[str], set[str]]
         raise TypeError(f"{name}: parameters are not a list")
     parameters = [_as_json(parameter) for parameter in listed]
     positional, keywords, query, header = _parameters(name, parameters)
+    called = path
+    for parameter in parameters:
+        # A name is text, so it is quoted: a `/` in it must not reach another endpoint.
+        if parameter["in"] == "path" and _python_type(_as_json(parameter["schema"])) == "str":
+            python = _name(str(parameter["name"]))
+            called = called.replace(f"{{{parameter['name']}}}", f'{{quote({python}, safe="")}}')
     named: set[str] = set()
     body = operation.get("requestBody")
     if body is not None:
@@ -316,7 +322,7 @@ def _method(path: str, verb: str, operation: Json) -> tuple[list[str], set[str]]
     summary = str(operation.get("description") or operation.get("summary") or name)
     call = [
         f'"{verb.upper()}"',
-        f'f"{path}"' if "{" in path else f'"{path}"',
+        f'f"{called}"' if "{" in called else f'"{called}"',
         returns,
     ]
     if body is not None:
@@ -359,6 +365,7 @@ def operations(spec: Json) -> str:
             methods += lines
             named |= models_named
     imports = ", ".join(sorted(named))
+    quotes = any("quote(" in line for line in methods)
     text = "\n".join(
         [
             HEADER.rstrip(),
@@ -367,6 +374,7 @@ def operations(spec: Json) -> str:
             "from __future__ import annotations",
             "",
             "from typing import TYPE_CHECKING",
+            *(["from urllib.parse import quote"] if quotes else []),
             "",
             f"from tallygate.sdk.models import {imports}",
             "from tallygate.sdk.transport import Transport",

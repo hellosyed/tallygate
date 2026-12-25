@@ -2775,6 +2775,49 @@
         }
       }
     },
+    "/admin/v1/routes/{alias}/resolve": {
+      "post": {
+        "tags": [
+          "routes"
+        ],
+        "summary": "Resolve Route",
+        "description": "Show what a request with this model would try. It changes nothing.",
+        "operationId": "resolve_route",
+        "parameters": [
+          {
+            "name": "alias",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alias"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resolution"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request did not succeed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/policies": {
       "get": {
         "tags": [
@@ -6224,6 +6267,98 @@
         ],
         "title": "RatesSpec",
         "description": "Prices in US dollars. Write 0 if something is free."
+      },
+      "Resolution": {
+        "properties": {
+          "route": {
+            "type": "string",
+            "title": "Route"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "A disabled route answers no requests."
+          },
+          "strategy": {
+            "type": "string",
+            "title": "Strategy"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedTarget"
+            },
+            "type": "array",
+            "title": "Targets",
+            "description": "The order in which they are tried. Attempts start again at the first after the last."
+          },
+          "disabled": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Disabled",
+            "description": "Deployments of the route that are disabled, which no request is sent to."
+          },
+          "retry": {
+            "$ref": "#/components/schemas/Retry"
+          },
+          "timeouts": {
+            "$ref": "#/components/schemas/Timeouts"
+          },
+          "breakers": {
+            "type": "string",
+            "title": "Breakers",
+            "default": "not included: each gateway process keeps its own"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "route",
+          "enabled",
+          "strategy",
+          "targets",
+          "disabled",
+          "retry",
+          "timeouts"
+        ],
+        "title": "Resolution",
+        "description": "The targets a request for the route would try, in order, as the stored config says.\n\nFor a `weighted` route each request draws its own order, by weight. This is the most\nlikely one: the heaviest first, and equal weights in the order listed. It is not the state\nof a gateway: each gateway process keeps its own circuit breakers, and leaves out a target\nit cannot set up, or one that cannot do what a request needs."
+      },
+      "ResolvedTarget": {
+        "properties": {
+          "deployment": {
+            "type": "string",
+            "title": "Deployment"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "upstreamModel": {
+            "type": "string",
+            "title": "Upstreammodel",
+            "description": "What the provider calls the model."
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority"
+          },
+          "weight": {
+            "type": "integer",
+            "title": "Weight"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "deployment",
+          "provider",
+          "upstreamModel",
+          "priority",
+          "weight"
+        ],
+        "title": "ResolvedTarget"
       },
       "Retry": {
         "properties": {

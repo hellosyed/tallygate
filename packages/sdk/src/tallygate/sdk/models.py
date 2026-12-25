@@ -382,6 +382,20 @@ class RatesSpec(ApiModel):
     """
 
 
+class ResolvedTarget(ApiModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    deployment: str
+    provider: str
+    upstream_model: str
+    """
+    What the provider calls the model.
+    """
+    priority: int
+    weight: int
+
+
 class Retry(ApiModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1014,6 +1028,38 @@ class RateLimitSpec(ApiModel):
     When Redis is unavailable: `fail_open` applies approximate local limits, `fail_closed`
     refuses requests.
     """
+
+
+class Resolution(ApiModel):
+    """
+    The targets a request for the route would try, in order, as the stored config says.
+
+    For a `weighted` route each request draws its own order, by weight. This is the most
+    likely one: the heaviest first, and equal weights in the order listed. It is not the state
+    of a gateway: each gateway process keeps its own circuit breakers, and leaves out a target
+    it cannot set up, or one that cannot do what a request needs.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    route: str
+    enabled: bool
+    """
+    A disabled route answers no requests.
+    """
+    strategy: str
+    targets: list[ResolvedTarget]
+    """
+    The order in which they are tried. Attempts start again at the first after the last.
+    """
+    disabled: list[str]
+    """
+    Deployments of the route that are disabled, which no request is sent to.
+    """
+    retry: Retry
+    timeouts: Timeouts
+    breakers: str = "not included: each gateway process keeps its own"
 
 
 class RouteSpec(ApiModel):

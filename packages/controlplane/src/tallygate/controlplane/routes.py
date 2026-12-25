@@ -14,10 +14,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 
-from tallygate.config.documents import Binding, PolicySpec, RouteSpec
+from tallygate.config.documents import Binding, PolicySpec, Retry, RouteSpec, Timeouts
+from tallygate.config.order import in_order
 from tallygate.config.types import Scope
 from tallygate.controlplane.context import ServicesDep
-from tallygate.controlplane.errors import ApiError
+from tallygate.controlplane.errors import ApiError, not_found
+from tallygate.controlplane.models import ApiModel
 from tallygate.controlplane.pages import DEFAULT_LIMIT, Cursor, Limit, Page, next_cursor
 from tallygate.controlplane.resources import (
     IfMatch,
@@ -53,6 +55,37 @@ class NewRoute(NewResource[RouteSpec]):
 
 class RouteChange(ResourceChange[RouteSpec]):
     pass
+
+
+class ResolvedTarget(ApiModel):
+    deployment: str
+    provider: str
+    upstream_model: str
+    """What the provider calls the model."""
+    priority: int
+    weight: int
+
+
+class Resolution(ApiModel):
+    """The targets a request for the route would try, in order, as the stored config says.
+
+    For a `weighted` route each request draws its own order, by weight. This is the most
+    likely one: the heaviest first, and equal weights in the order listed. It is not the state
+    of a gateway: each gateway process keeps its own circuit breakers, and leaves out a target
+    it cannot set up, or one that cannot do what a request needs.
+    """
+
+    route: str
+    enabled: bool
+    """A disabled route answers no requests."""
+    strategy: str
+    targets: list[ResolvedTarget]
+    """The order in which they are tried. Attempts start again at the first after the last."""
+    disabled: list[str]
+    """Deployments of the route that are disabled, which no request is sent to."""
+    retry: Retry
+    timeouts: Timeouts
+    breakers: str = "not included: each gateway process keeps its own"
 
 
 class Policy(Resource[PolicySpec]):
@@ -196,6 +229,50 @@ async def delete_route(
     await refuse_if_counted(access.scope, route_id)
     await access.scope.routes.delete(route_id, expected_version=expected_version(if_match))
     await access.record("delete route", ("route", route_id), before=before.model_dump(mode="json"))
+
+
+@routes.post("/{alias}/resolve")
+async def resolve_route(
+    access: Annotated[Access, allow("read", "routes")], alias: str
+) -> Resolution:
+    """Show what a request with this model would try. It changes nothing."""
+    rows = await access.scope.routes.list(where={"name": alias}, limit=1)
+    if not rows:
+        raise not_found("route")
+    route = await route_of(access.scope, rows[0])
+    names = {target.deployment for target in route.spec.targets}
+    deployments = {
+        row.name: row
+        for row in await access.scope.deployments.list(among={"name": names}, limit=500)
+    }
+    providers = {
+        row.id: row.name
+        for row in await access.scope.providers.list(
+            among={"id": {row.provider_id for row in deployments.values()}}, limit=500
+        )
+    }
+    # A fixed draw gives the weighted order most likely: the heaviest first, ties as listed.
+    ordered = in_order(route.spec, lambda: 0.5)
+    targets = [
+        ResolvedTarget(
+            deployment=target.deployment,
+            provider=providers[deployments[target.deployment].provider_id],
+            upstream_model=deployments[target.deployment].upstream_model,
+            priority=target.priority,
+            weight=target.weight,
+        )
+        for target in ordered
+        if deployments[target.deployment].enabled
+    ]
+    return Resolution(
+        route=route.name,
+        enabled=route.spec.enabled,
+        strategy=route.spec.strategy,
+        targets=targets,
+        disabled=[t.deployment for t in ordered if not deployments[t.deployment].enabled],
+        retry=route.spec.retry,
+        timeouts=route.spec.timeouts,
+    )
 
 
 async def refuse_if_counted(store: OrgScope, route_id: UUID) -> None:

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from tallygate.sdk.models import (
     AdminToken,
@@ -53,6 +54,7 @@ from tallygate.sdk.models import (
     RateLimit,
     RateLimitChange,
     RateLimitPage,
+    Resolution,
     Rotation,
     Route,
     RouteChange,
@@ -517,6 +519,15 @@ class Operations(Transport):
         `DELETE /admin/v1/routes/{route_id}`
         """
         return await self._call("DELETE", f"/admin/v1/routes/{route_id}", None, if_match=if_match)
+
+    async def resolve_route(self, alias: str) -> Resolution:
+        """Show what a request with this model would try. It changes nothing.
+
+        `POST /admin/v1/routes/{alias}/resolve`
+        """
+        return await self._call(
+            "POST", f"/admin/v1/routes/{quote(alias, safe='')}/resolve", Resolution
+        )
 
     async def list_policies(self, *, cursor: UUID | None = None, limit: int = 100) -> PolicyPage:
         """List Policies
