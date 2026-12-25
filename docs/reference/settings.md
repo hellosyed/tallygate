@@ -26,9 +26,9 @@ The process that serves `/v1/*`, started with `tallygate dataplane`.
 | `TALLYGATE_DATAPLANE_RETRY_BUDGET_PERCENT` | number, 0 to 100 | `20` | Retries and fallbacks of a route, as a share of its requests in the last 10 seconds, in each gateway process. More are refused, and the caller gets the last error. |
 | `TALLYGATE_DATAPLANE_RETRY_BUDGET_PER_SECOND` | number, 0 or more | `10` | Retries a second that a route may make whatever its traffic, so that a quiet route can still fall back. |
 | `TALLYGATE_DATAPLANE_BREAKER_FAILURES` | integer, 1 or more | `5` | Failed attempts in a row that open a deployment's circuit breaker. |
-| `TALLYGATE_DATAPLANE_BREAKER_FAILURE_RATE` | number, 1 to 1 | `0.5` | The share of failed attempts in the last 10 seconds that opens it. |
+| `TALLYGATE_DATAPLANE_BREAKER_FAILURE_RATE` | number, above 0, up to 1 | `0.5` | The share of failed attempts in the last 10 seconds that opens it. |
 | `TALLYGATE_DATAPLANE_BREAKER_MIN_ATTEMPTS` | integer, 1 or more | `20` | The fewest attempts in the last 10 seconds for that share to count. |
-| `TALLYGATE_DATAPLANE_BREAKER_OPEN_SECONDS` | number, 1 to 3600 | `30` | How long an open breaker keeps requests away before it lets one through to try. |
+| `TALLYGATE_DATAPLANE_BREAKER_OPEN_SECONDS` | number, above 0, up to 3600 | `30` | How long an open breaker keeps requests away before it lets one through to try. |
 
 ## Control plane
 
