@@ -78,8 +78,55 @@ PARAM_SUPPORT: dict[str, dict[str, JsonValue]] = {
         "prefill": "reject",
     },
     "claude-forced": {"forced_tool_choice": "allow", "temperature": "allow"},
+    "picky-limited": {"temperature": "drop"},
+    "picky-fine": {"temperature": "drop"},
+    "no-logprobs": {"logprobs": "reject"},
 }
 """What the deployments behind some of these aliases do not take."""
+
+
+FALLBACK_DEPLOYMENTS = {
+    "limited": ("fail=429", "chat"),
+    "down": ("fail=500", "chat"),
+    "refuses": ("fail=400", "chat"),
+    "unhurried": ("latency=30s", "chat"),
+    "unhurried-too": ("latency=30s,tokens=4", "chat"),
+    "silent": ("tokens=5,stall_after=0", "chat"),
+    "silent-too": ("tokens=4,stall_after=0", "chat"),
+    "breaks-late": ("tokens=5,error_after=2", "chat"),
+    "fine": ("tokens=5", "chat"),
+    "picky-limited": ("fail=429,tokens=2", "chat"),
+    "picky-fine": ("tokens=3", "chat"),
+    "no-logprobs": ("tokens=6", "chat"),
+    "embeds-down": ("fail=503", "embeddings"),
+    "embeds": ("", "embeddings"),
+}
+"""Deployments by name, with their script and capability, for routes with several targets."""
+
+QUICK: dict[str, JsonValue] = {"firstByteMs": 300, "idleMs": 300}
+
+FALLBACK_ROUTES: dict[str, tuple[list[str], dict[str, JsonValue]]] = {
+    "after-429": (["limited", "fine"], PATIENT),
+    "after-500": (["down", "fine"], PATIENT),
+    "after-timeout": (["unhurried", "fine"], QUICK),
+    "after-silence": (["silent", "fine"], QUICK),
+    "not-after-content": (["breaks-late", "fine"], QUICK),
+    "not-after-400": (["refuses", "fine"], PATIENT),
+    "from-picky": (["picky-limited", "fine"], PATIENT),
+    "to-picky": (["limited", "picky-fine"], PATIENT),
+    "to-refusal": (["limited", "no-logprobs"], PATIENT),
+    "past-refusal": (["no-logprobs", "fine"], PATIENT),
+    "out-of-time": (
+        ["unhurried", "unhurried-too", "fine"],
+        {"connectMs": 400, "firstByteMs": 400, "idleMs": 400, "totalMs": 600},
+    ),
+    "stream-out-of-time": (
+        ["silent", "silent-too", "fine"],
+        {"connectMs": 400, "firstByteMs": 400, "idleMs": 400, "totalMs": 600},
+    ),
+    "embeddings-after-503": (["embeds-down", "embeds"], PATIENT),
+}
+"""Routes whose first target fails, the targets in order of priority, and their timeouts."""
 
 
 def configuration(url: str) -> str:
@@ -109,7 +156,12 @@ def configuration(url: str) -> str:
             "paramSupport": PARAM_SUPPORT.get(name, {}),
             "pricing": {"inputUsdPerMillion": 0, "outputUsdPerMillion": 0},
         }
-        route: JsonValue = {"targets": [{"deployment": name}], "timeouts": timeouts}
+        # One attempt: these routes test what a single call does. Retries have their own.
+        route: JsonValue = {
+            "targets": [{"deployment": name}],
+            "timeouts": timeouts,
+            "retry": {"maxAttempts": 1},
+        }
         return [document("Deployment", name, deployment), document("Route", name, route)]
 
     credential: JsonValue = {"valueFrom": {"env": "FAKE_KEY"}}
@@ -125,6 +177,17 @@ def configuration(url: str) -> str:
     for name, script in CLAUDE_ROUTES.items():
         documents += model(name, script, "chat", PATIENT, "anthropic")
     documents += model("embed", "", "embeddings", PATIENT)
+    for name, (script, capability) in FALLBACK_DEPLOYMENTS.items():
+        documents += model(name, script, capability, PATIENT)[:1]
+    for name, (targets, timeouts) in FALLBACK_ROUTES.items():
+        spec: JsonValue = {
+            "targets": [
+                {"deployment": target, "priority": number}
+                for number, target in enumerate(targets, 1)
+            ],
+            "timeouts": timeouts,
+        }
+        documents.append(document("Route", name, spec))
     return "\n---\n".join(documents)
 
 

@@ -48,10 +48,10 @@ Times are in `ms` or `s`. Answers depend only on the request, and random failure
 
 ## Counters
 
-`GET /fake/stats` tells what happened to the requests so far. `cancelled` counts clients that left before the end, which is how the tests know that TallyGate stops paying for answers nobody is waiting for.
+`GET /fake/stats` tells what happened to the requests so far. `cancelled` counts clients that left before the end, which is how the tests know that TallyGate stops paying for answers nobody is waiting for. `models` counts requests by the model they asked for, which shows which of a route's targets the gateway tried.
 
 ```json
-{"requests": 3, "active": 0, "completed": 1, "failed": 1, "cancelled": 1}
+{"requests": 3, "active": 0, "completed": 1, "failed": 1, "cancelled": 1, "models": {"fake/tokens=5": 3}}
 ```
 
 ## What it refuses

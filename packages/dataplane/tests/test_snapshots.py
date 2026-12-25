@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import stat
 import uuid
 from contextlib import AsyncExitStack
@@ -18,7 +19,12 @@ from tallygate.config import crypto, tokens
 from tallygate.config.signing import InternalSecrets, generate_internal_secret
 from tallygate.config.snapshot import Snapshot, SnapshotConfig, to_file
 from tallygate.core.clock import SystemClock
-from tallygate.core.errors import ModelNotFoundError, NotReadyError, RouteUnavailableError
+from tallygate.core.errors import (
+    InvalidRequestError,
+    ModelNotFoundError,
+    NotReadyError,
+    RouteUnavailableError,
+)
 from tallygate.dataplane.app import Dataplane, _Holding
 from tallygate.dataplane.auth import Authenticator
 from tallygate.dataplane.runtime import Current, build_runtime
@@ -114,6 +120,11 @@ def config(
                 "name": "elsewhere",
                 "spec": deployment | {"provider": "unknown"},
             },
+            {
+                "id": "01900000-0000-7000-8000-000000000023",
+                "name": "big",
+                "spec": deployment | {"capabilities": ["chat", "embeddings"]},
+            },
         ],
         "routes": [
             {"id": str(uuid.UUID(int=0x100 + number)), "name": name, "spec": spec}
@@ -160,30 +171,51 @@ def test_routes_that_cannot_be_served_stay_with_their_route(
     keyring: crypto.Keyring, caplog: pytest.LogCaptureFixture
 ) -> None:
     routes: dict[str, Mapping[str, object]] = {
-        "chat": {"targets": [{"deployment": "off"}, {"deployment": "small", "priority": 2}]},
+        "chat": {
+            "targets": [
+                {"deployment": "off"},
+                {"deployment": "elsewhere"},
+                {"deployment": "small", "priority": 2},
+            ]
+        },
         "weighted": {"strategy": "weighted", "targets": [{"deployment": "small"}]},
         "nothing": {"targets": [{"deployment": "off"}]},
         "unknown": {"targets": [{"deployment": "elsewhere"}]},
         "disabled": {"targets": [{"deployment": "small"}], "enabled": False},
     }
     runtime = build_runtime(Snapshot.of(config(keyring, routes=routes), 1), keyring, CLOCK)
-    assert set(runtime.targets) == {"chat"}
-    target = runtime.target("chat")
+    assert set(runtime.routes) == {"chat", "weighted"}
+    # A target that cannot be set up is left out, and the route keeps the others.
+    route = runtime.route("chat")
+    assert list(route.targets) == ["small"]
+    target = route.targets["small"]
     assert (target.endpoint.name, target.endpoint.credential) == ("fake", "fake-secret")
     assert target.deployment.model == "fake/hello"
-    assert set(runtime.unavailable) == {"weighted", "nothing", "unknown"}
-    assert "not supported yet" in runtime.unavailable["weighted"]
+    assert "route chat leaves out elsewhere" in caplog.text
+    assert set(runtime.unavailable) == {"nothing", "unknown"}
+    assert runtime.unavailable["nothing"] == "no deployment of it is enabled"
+    assert "elsewhere: " in runtime.unavailable["unknown"]
     with pytest.raises(RouteUnavailableError):
-        runtime.target("weighted")
+        runtime.route("unknown")
     with pytest.raises(ModelNotFoundError):
-        runtime.target("disabled")
+        runtime.route("disabled")
     assert "route unknown cannot be served" in caplog.text
+
+
+def test_a_route_orders_its_targets_for_what_is_asked(keyring: crypto.Keyring) -> None:
+    routes = {"chat": {"targets": [{"deployment": "small", "priority": 2}, {"deployment": "big"}]}}
+    snapshot = Snapshot.of(config(keyring, routes=routes), 1)
+    route = build_runtime(snapshot, keyring, CLOCK).route("chat")
+    assert [target.name for target in route.order("chat", random.random)] == ["big", "small"]
+    assert [target.name for target in route.order("embeddings", random.random)] == ["big"]
+    with pytest.raises(InvalidRequestError, match="'chat' does not support this"):
+        route.order("tools", random.random)
 
 
 def test_a_credential_that_cannot_be_decrypted(keyring: crypto.Keyring) -> None:
     other = crypto.Keyring.parse(crypto.generate_key())
     runtime = build_runtime(Snapshot.of(config(keyring), 1), other, CLOCK)
-    assert runtime.targets == {}
+    assert runtime.routes == {}
     assert "credential key cannot be decrypted" in runtime.unavailable["chat"]
     assert "fake-secret" not in runtime.unavailable["chat"]
 
@@ -230,7 +262,7 @@ async def test_a_request_keeps_the_runtime_it_started_with(keyring: crypto.Keyri
         assert current.runtime is not first
         assert [client.open for client in clients] == [True]
         async with current.lease() as newer:
-            assert newer.targets == {}
+            assert newer.routes == {}
     assert [client.open for client in clients] == [False]
 
     # A runtime is installed once.
@@ -296,7 +328,7 @@ async def test_polls_swap_and_keep(
     polling = source(keys, keyring, plane, kept)
     assert await polling.poll()
     assert polling.current.runtime is not None
-    assert set(polling.current.runtime.targets) == {"chat"}
+    assert set(polling.current.runtime.routes) == {"chat"}
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     assert kept.read_bytes() == to_file(plane.data, plane.signature)
 
@@ -307,7 +339,7 @@ async def test_polls_swap_and_keep(
     newer = config(keyring, routes={"other": {"targets": [{"deployment": "small"}]}})
     plane.serve(Snapshot.of(newer, 2))
     assert await polling.poll()
-    assert set(polling.current.runtime.targets) == {"other"}
+    assert set(polling.current.runtime.routes) == {"other"}
 
 
 @pytest.mark.parametrize("problem", ["older", "same version", "unsigned", "other secret"])

@@ -59,6 +59,7 @@ metadata: {{name: {name}}}
 spec:
   targets: [{{deployment: {name}}}]
   timeouts: {{idleMs: 500}}
+  retry: {{maxAttempts: 1}}
 """
 
 

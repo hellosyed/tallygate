@@ -19,15 +19,17 @@ Providers fail in ways a client cannot fix by itself: rate limits, overload, slo
 - `priority` sorts by priority, and equal priorities stay in the order they are listed.
 - `weighted` draws every target at random, by weight, without putting any back. The first draw takes the traffic and the rest are the fallback order, so a route of two equal targets falls back to the other one.
 - The random source is passed in, so tests choose the draw.
-- A target whose deployment is disabled, or that cannot be set up, is logged and left out. The route is unavailable only when no target is left. A target without what the request needs, such as embeddings, is skipped for that request.
+- A target whose deployment is disabled is left out. One that cannot be set up is left out too, and the log says why. The route is unavailable only when no target is left.
+- A target without what the request needs, such as embeddings, is skipped for that request. So is one that refuses a parameter of the request. If every target refuses, the caller gets the refusal.
 
 ### Attempts
 
 - `maxAttempts` counts every attempt of one request over all targets, the first included.
 - Attempts go through the targets in order and start again at the first after the last. A route with one target retries that target.
-- Another attempt follows only an upstream failure whose class is in `retryOn`. Any other error ends the request: a parameter that the model refuses would be refused again.
+- Another attempt follows only an upstream failure whose class is in `retryOn`. Any other error ends the request.
+- If a target refuses the request after an earlier attempt failed, the caller gets that earlier failure. The caller chose the route, not this target, and can retry the failure but cannot fix the refusal.
 - When no attempt is left, the caller gets the last attempt's error.
-- Parameter support ([ADR 0009](0009-parameter-support.md)) is applied to the caller's request again for each target. The header that names dropped parameters describes the target that answered.
+- Parameter support ([ADR 0009](0009-parameter-support.md)) is applied to the caller's request for each target. The header that names dropped parameters describes the target that answered.
 
 ### Waiting between attempts
 

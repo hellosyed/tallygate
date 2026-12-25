@@ -3,7 +3,7 @@
 The gateway takes requests in the OpenAI format and sends them to a provider. This guide runs it on your machine against the [fake provider](fake-provider.md), so it needs no account and costs nothing.
 
 !!! warning "Not ready for real traffic"
-    The gateway checks keys, but limits, budgets, retries and fallbacks are not built yet.
+    The gateway checks keys, retries and falls back, but limits, budgets and circuit breakers are not built yet.
 
 ```bash
 just dev
@@ -34,7 +34,7 @@ uv run tallygate dataplane
 - It asks for a new snapshot every 10 seconds, or `TALLYGATE_DATAPLANE_POLL_SECONDS`. One that is badly signed, or older than the one in use, is refused, and the one in use stays.
 - With `TALLYGATE_DATAPLANE_REDIS_URL`, and `TALLYGATE_CONTROLPLANE_REDIS_URL` on the control plane, it also asks as soon as something changes. A revoked key then stops working within about two seconds. Without Redis, or while Redis is down, it stops working at the next poll: within 10 seconds by default. Redis carries no config, only the news that there is some, so it needs no secrets of its own.
 - It keeps the last good snapshot in `TALLYGATE_DATAPLANE_SNAPSHOT_FILE`, and starts from it while the control plane is down. In Kubernetes, an `emptyDir` volume keeps the file across restarts of the container, which is enough to ride out a control plane outage; a new pod still needs the control plane once. A persistent volume keeps it for new pods too, at the cost of a volume per gateway. `/readyz` answers `200` once it has a snapshot from either place.
-- A route that cannot be set up, for example because its provider type is not installed, answers `503 route_unavailable`. The log says why. The other routes work.
+- A route's target that cannot be set up, for example because its provider type is not installed, is left out, and the log says why. A route with no target left answers `503 route_unavailable`. The other routes work.
 - Rate limits, budgets, policies and caches come with the snapshot, but are not applied yet. The log says so when they are loaded.
 - Every request needs a gateway key from the admin API, as `Authorization: Bearer tg-live-...`, which is what the OpenAI SDKs send for their API key. To check keys, the gateway needs the control plane's pepper, in `TALLYGATE_PEPPER` or `TALLYGATE_DATAPLANE_PEPPER_FILE`.
 - A key works only for its scopes (`chat`, `embeddings`, `models:read`), for its allowed routes if it has any, until it expires, and from the addresses in its allowlist if it has one. `/v1/models` lists only the routes the key may use.
@@ -163,3 +163,30 @@ For now the file is read once, at the start, and these limits apply:
 
 - Each route sends everything to one deployment, the enabled one with the lowest `priority` number. The others are only checked.
 - Something the gateway cannot do yet, such as weighted routing, a cache or a budget, stops it at the start instead of being ignored.
+
+## Retries and fallbacks
+
+A route lists the deployments that can answer for it ([ADR 0023](../adr/0023-routing-and-retries.md)):
+
+```yaml
+kind: Route
+metadata: {name: chat-default}
+spec:
+  strategy: priority
+  targets:
+    - {deployment: openai-gpt-4-1, priority: 1}
+    - {deployment: anthropic-sonnet, priority: 2}
+  retry:
+    maxAttempts: 3
+    retryOn: [rate_limited, overloaded, timeout, server_error]
+    backoff: {initialMs: 200, maxMs: 2000, jitter: full}
+  timeouts: {connectMs: 2000, firstByteMs: 30000, idleMs: 60000, totalMs: 300000}
+```
+
+- `priority` tries the lowest number first, and equal numbers in the order listed. `weighted` spreads requests by each target's `weight`, and falls back to the others in a random order by weight.
+- A failed attempt is tried again when its kind is in `retryOn`, on the next target. After the last target it starts again at the first. `maxAttempts` counts every attempt, the first included. Other failures, such as a request the provider refuses, go straight to the caller.
+- Moving to a deployment not tried yet does not wait. Trying one again waits `initialMs`, doubling each time up to `maxMs`, and at least as long as the provider's `Retry-After`. With `full` jitter the wait is a random part of that.
+- `totalMs` is for the whole request, every attempt and wait included. A wait that would go past it ends the request with the last error.
+- A stream is tried again only until it has sent something to read. After that, a failure ends the stream with an error event, because the caller has already seen part of the answer.
+- When every attempt fails, the caller gets the last attempt's error.
+- A target that cannot do what the request needs, such as embeddings, or that refuses one of its parameters, is skipped for it.

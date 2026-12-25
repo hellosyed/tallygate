@@ -6,7 +6,7 @@
       "properties": {
         "initialMs": {
           "default": 200,
-          "description": "The wait before the second attempt. It doubles for each one after that.",
+          "description": "The wait before a deployment is tried again in the same request. It doubles each time\nafter that. Moving to a deployment not yet tried does not wait.",
           "exclusiveMinimum": 0,
           "type": "integer"
         },

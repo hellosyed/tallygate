@@ -54,3 +54,4 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - With Redis, the control plane tells gateways as soon as something they serve changes, so a revoked key stops working within about two seconds instead of at the next poll.
 - `tallygate-sdk`, a typed asynchronous client for the admin API, generated from its OpenAPI description. CI fails when it is stale.
 - File mode: with `TALLYGATE_CONTROLPLANE_CONFIG_DIR`, the control plane loads a directory of config documents into its store and keeps it in step with the files. The admin API then only reads what the files hold.
+- Routes use all their targets: `priority` and `weighted` strategies, retries and fallbacks by kind of failure with backoff and jitter, and one total timeout for every attempt of a request. A stream is not retried once it has sent content. The fake provider counts requests by model.
