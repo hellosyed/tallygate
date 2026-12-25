@@ -6,19 +6,20 @@ A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platfo
 
 ## What works today
 
-- Chat completions, embeddings and the model list, in the OpenAI format, streaming and not.
+- Chat completions, embeddings and the model list, in the OpenAI format, streaming and not. The OpenAI SDKs work with only `base_url` and the API key changed.
 - OpenAI, vLLM, Ollama and other OpenAI-compatible servers as providers.
 - Claude models behind the same format, including images, streaming, structured output, thinking and tool calls. Tool calls, like the rest of it, were built and tested from Anthropic's documentation and are **not yet verified against the live API**.
 - Parameters that a model refuses, such as `temperature` on current Claude models, are dropped, and a response header names them. [Each deployment can change that](docs/guides/gateway.md).
 - Routes with several deployments, by priority or by weight, with retries and fallbacks when a provider is rate limited, overloaded, slow or down. [How they work](docs/guides/gateway.md#retries-and-fallbacks).
+- An [admin API](docs/guides/admin-api.md) for teams, projects, gateway keys, credentials, providers, deployments and routes, with roles and an audit log, or the same config from a directory of files.
+- Gateway keys with scopes, allowed routes, expiry and address allowlists. A revoked key stops working within about two seconds with Redis, and at the next poll without it.
+- Config reaches gateways as signed snapshots. A gateway keeps serving from its last one while the control plane or its database is down, also after a restart.
 
 ## What it will do
 
-- Accept requests from the OpenAI SDKs with only `base_url` and the API key changed.
-- Route to OpenAI, Anthropic or any OpenAI-compatible server, with retries, fallbacks and circuit breakers.
+- Stop sending to a provider that keeps failing, with circuit breakers and a retry budget.
 - Enforce rate limits and USD budgets per key, project, team and organisation, before the money is spent.
 - Record the cost of every request, so platform and finance teams see the same numbers.
-- Keep serving traffic when the control plane or its database is down.
 
 ## How it is designed
 
