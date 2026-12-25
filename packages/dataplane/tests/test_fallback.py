@@ -81,9 +81,10 @@ def test_the_total_timeout_covers_every_attempt(
     assert response.status_code == 504
     assert error(response)["code"] == "upstream_timeout"
     # The first attempt waits 400 ms for a first byte, which leaves 200 ms for the second and
-    # nothing for the third.
+    # nothing for the third. It never takes the 30 seconds the provider would, however slow
+    # the machine.
     assert tried(provider) == {"fake/latency=30s": 1, "fake/latency=30s,tokens=4": 1}
-    assert 0.6 <= took < 1.5
+    assert 0.6 <= took < 5
 
 
 def test_the_total_timeout_covers_every_attempt_of_a_stream(

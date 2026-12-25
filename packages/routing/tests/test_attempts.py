@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -495,3 +495,78 @@ async def test_a_reader_that_stops_says_nothing_about_the_target() -> None:
         async with state.attempts("a").stream(run):
             _ = 1 / 0
     assert state.breakers["a"].admits(), "another probe may go"
+
+
+def with_total(chosen: Policy, seconds: float) -> Policy:
+    return replace(chosen, timeouts=replace(chosen.timeouts, total=seconds))
+
+
+def ending_at(time: FakeTime, left: float, error: UpstreamError) -> Script:
+    """An attempt that fails when `left` of the deadline at 110 is left; then answers."""
+
+    class Late(Script):
+        async def __call__(self, target: str, timeouts: Timeouts) -> str:
+            if not self.tried:
+                time.now = 110 - left
+            return await super().__call__(target, timeouts)
+
+    return Late(iter((error, "hello")))
+
+
+@pytest.mark.parametrize("left", [0.01, 0.005, 0.0])
+async def test_no_attempt_starts_in_the_last_moments_of_the_deadline(left: float) -> None:
+    # A provider might bill an attempt that is cut off as soon as it starts.
+    state = guarded()
+    timeout = UpstreamError(ErrorClass.TIMEOUT, "Too slow.")
+    run = ending_at(state.time, left, timeout)
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("ab").call(run)
+    assert raised.value is timeout
+    assert run.targets == ["a"]
+    assert state.breakers["b"].admits()
+    assert state.budget.retry(), "no retry was spent on b"
+
+
+async def test_an_attempt_starts_with_a_little_more_time() -> None:
+    state = guarded()
+    run = ending_at(state.time, 0.02, LIMITED)
+    assert await state.attempts("ab").call(run) == "hello from b"
+    assert run.targets == ["a", "b"]
+    assert run.tried[1][1] == pytest.approx(0.02)
+
+
+async def test_a_wait_that_ends_late_starts_nothing() -> None:
+    state = guarded(retries_per_second=0.1)
+    time = state.time
+
+    async def late(seconds: float) -> None:
+        time.now += seconds + 10  # A machine that stalls during the wait.
+
+    timing = Timing(monotonic=lambda: time.now, sleep=late, draw=lambda: 1.0)
+    guards = Guards(breaker=state.breakers.__getitem__, budget=state.budget)
+    run = script(LIMITED, "never")
+    # One target, so the second attempt is to the same one, after a wait.
+    attempts = Attempts(["a"], policy(), name=str, timing=timing, guards=guards)
+    with pytest.raises(UpstreamError) as raised:
+        await attempts.call(run)
+    assert raised.value is LIMITED
+    assert run.targets == ["a"]
+    assert state.budget.retry(), "the retry that never started was not spent"
+
+
+@pytest.mark.parametrize("total", [0.001, 0.01])
+async def test_a_caller_in_too_much_of_a_hurry_gets_a_timeout(total: float) -> None:
+    state = guarded()
+    open_breaker(state.breakers["a"])
+    state.time.now += 30
+    run = script("never")
+    stream_run = streams(([part(b"never")], None))
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("a", with_total(policy(), total)).call(run)
+    assert raised.value.error_class is ErrorClass.TIMEOUT
+    with pytest.raises(UpstreamError) as raised:
+        async with state.attempts("a", with_total(policy(), total)).stream(stream_run):
+            pytest.fail("no attempt starts")
+    assert raised.value.error_class is ErrorClass.TIMEOUT
+    assert run.tried == []
+    assert state.breakers["a"].admit() is not None, "the probe was not taken"

@@ -199,11 +199,15 @@ class RetryBudget:
         """A request started."""
         self._counts.add(first=1)
 
-    def retry(self) -> bool:
-        """Spend one retry, if there is one."""
+    def allows(self) -> bool:
+        """Whether a retry is left, without spending it."""
         requests, retries = self._counts.totals()
         allowed = self._rules.percent / 100 * requests + self._rules.min_per_second * WINDOW_SECONDS
-        if retries + 1 > allowed:
+        return retries + 1 <= allowed
+
+    def retry(self) -> bool:
+        """Spend one retry, if there is one."""
+        if not self.allows():
             return False
         self._counts.add(second=1)
         return True
