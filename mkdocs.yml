@@ -68,3 +68,4 @@ nav:
       - adr/0020-admin-api-client.md
       - adr/0021-config-snapshots.md
       - adr/0022-config-from-files.md
+      - adr/0023-routing-and-retries.md
