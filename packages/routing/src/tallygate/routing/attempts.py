@@ -212,34 +212,44 @@ class _Turns[T]:
 
     async def next(self) -> tuple[T, Timeouts, Pass | None]:
         """The next target, its timeouts and its breaker's pass. Raises the last error when
-        none is left."""
-        charged = False
+        none is left.
+
+        An attempt starts only with more than `_DEADLINE_SLACK` of the deadline left: one
+        with less could reach the provider, which may bill it, and be cut off at once. Only an
+        attempt that starts takes a breaker's probe and, after the first, a retry.
+        """
         while True:
             index = self._next_admitted()
             target = self._targets[index]
-            if self._count:
-                if self._count >= self._policy.max_attempts:
+            wait = self._wait(self._name(target)) if self._count else 0.0
+            if self._count >= self._policy.max_attempts or self._out_of_time(wait):
+                raise self._stop()
+            if self._count and self._guards is not None and not self._guards.budget.allows():
+                raise self._stop()
+            if wait > 0:
+                await self._timing.sleep(wait)
+                # A sleep can end late.
+                if self._out_of_time():
                     raise self._stop()
-                wait = self._wait(self._name(target))
-                if self._timing.monotonic() + wait >= self._deadline:
-                    raise self._stop()
-                if self._guards is not None and not charged:
-                    if not self._guards.budget.retry():
-                        raise self._stop()
-                    charged = True
-                if wait > 0:
-                    await self._timing.sleep(wait)
             if self._guards is None:
                 admitted = None
                 break
             # Another request may have taken the probe while this one waited.
             admitted = self._guards.breaker(target).admit()
-            if admitted is not None:
-                break
+            if admitted is None:
+                continue
+            # Another request may have spent the last retry meanwhile, too.
+            if self._count and not self._guards.budget.retry():
+                admitted.record(Outcome.NEITHER)
+                raise self._stop()
+            break
         self._count += 1
         self._position = index + 1
         left = self._deadline - self._timing.monotonic()
         return target, replace(self._policy.timeouts, total=left), admitted
+
+    def _out_of_time(self, wait: float = 0.0) -> bool:
+        return self._timing.monotonic() + wait >= self._deadline - _DEADLINE_SLACK
 
     def failed(self, target: T, error: UpstreamError) -> None:
         """Raises the error if it is not worth another attempt."""
@@ -317,8 +327,11 @@ class _Turns[T]:
         return max(wait, until_ready)
 
     def _stop(self) -> UpstreamError:
+        """The last attempt's error. Without one, the request ran out of time first."""
         if self._last is None:
-            raise RuntimeError("only a failed attempt leads to another")
+            return UpstreamError(
+                ErrorClass.TIMEOUT, "The request's timeout ended before a provider was asked."
+            )
         return self._last
 
 

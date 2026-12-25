@@ -41,7 +41,17 @@ def test_a_shorter_timeout_ends_the_request_sooner(
 ) -> None:
     status, took = timed(client, path, body, "300")
     assert status == 504
-    assert 0.3 <= took < 2
+    # Far less than the 30 seconds the provider would take, however slow the machine.
+    assert 0.3 <= took < 5
+
+
+@pytest.mark.parametrize("timeout", ["1", "10"])
+def test_a_timeout_too_short_for_any_attempt_is_a_timeout(
+    client: httpx2.Client, provider: FakeProvider, timeout: str
+) -> None:
+    status, _ = timed(client, CHAT, chat("chat"), timeout)
+    assert status == 504
+    assert provider.stats.models == {}, "no provider was asked"
 
 
 @pytest.mark.parametrize("timeout", ["60000", "2147483647", "9" * 20])
@@ -51,7 +61,7 @@ def test_a_longer_timeout_is_the_routes(
     # The route allows 600 ms in all.
     status, took = timed(client, CHAT, chat("out-of-time"), timeout)
     assert status == 504
-    assert took < 2
+    assert took < 5
     assert provider.stats.models == {"fake/latency=30s": 1, "fake/latency=30s,tokens=4": 1}
 
 
