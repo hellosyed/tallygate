@@ -3475,6 +3475,7 @@ name = "tallygate-limits"
 version = "0.1.0.dev0"
 source = { editable = "packages/limits" }
 dependencies = [
+    { name = "redis" },
     { name = "tallygate-config" },
     { name = "tallygate-core" },
     { name = "tallygate-telemetry" },
@@ -3482,6 +3483,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "redis", specifier = ">=8.2.1" },
     { name = "tallygate-config", editable = "packages/config" },
     { name = "tallygate-core", editable = "packages/core" },
     { name = "tallygate-telemetry", editable = "packages/telemetry" },
