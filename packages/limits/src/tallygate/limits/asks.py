@@ -65,6 +65,9 @@ class Level:
     """What could be taken from it now."""
     reset_ms: int
     """Until it is empty again, if nothing more is taken."""
+    taken: int = 0
+    """All that was ever taken, this request included. It tells, when the request ends, what
+    others have taken since."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,20 +101,43 @@ class Refused:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Correction:
+    """What a request really used of a bucket."""
+
+    bucket: Bucket
+    """As it was asked for."""
+    used: int
+    taken: int
+    """From the level in the answer."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Settlement:
     """How an admitted request ended."""
 
     id: str
+    at_ms: int
+    """When it was admitted, by the store's time."""
     slots: tuple[Slot, ...] = ()
+    holds: tuple[Hold, ...] = ()
+    spent: Money
+    """What it cost. Zero releases what was reserved."""
+    corrections: tuple[Correction, ...] = ()
 
 
 class LimitStore(Protocol):
     """Where the counters are."""
 
     async def admit(self, ask: Ask) -> Admitted | Refused:
-        """Take everything that is asked for, or nothing."""
+        """Take everything that is asked for, or nothing. Must not be repeated."""
+        ...
+
+    async def top_up(self, request_id: str, holds: tuple[Hold, ...]) -> bool:
+        """Reserve the amounts once more for a request that holds some already, in every budget
+        or in none. Must not be repeated."""
         ...
 
     async def settle(self, settlement: Settlement) -> None:
-        """Give back what the request held. Can be repeated."""
+        """Give back what the request held, and count what it used. Can be repeated: only the
+        first time counts. A request whose lease has ended is still counted."""
         ...

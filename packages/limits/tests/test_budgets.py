@@ -10,7 +10,7 @@ import pytest
 from tallygate.core.money import Money
 from tallygate.limits.asks import Admitted, Bucket, Hold, Refused, Slot, Totals
 
-from .conftest import START_MS, asking
+from .conftest import START_MS, asking, ending
 
 if TYPE_CHECKING:
     from .conftest import Shared
@@ -123,3 +123,99 @@ async def test_every_key_expires(shared: Shared) -> None:
     for key in keys:
         assert await shared.client.pexpiretime(key) == FORGET_AT_MS
     assert START_MS < FORGET_AT_MS
+
+
+async def standing(shared: Shared) -> tuple[int, int]:
+    """What is spent and reserved now."""
+    ((spent, reserved),) = totals(await shared.store.admit(asking(hold(shared, 10**9))))
+    return spent, reserved
+
+
+async def test_the_cost_replaces_the_reservation_once(shared: Shared) -> None:
+    ask, other = asking(hold(shared, 300)), asking(hold(shared, 50))
+    ended = ending(ask, await shared.store.admit(ask), 120)
+    await shared.store.admit(other)
+    for _ in range(3):
+        await shared.store.settle(ended)
+        assert await standing(shared) == (120, 50)
+
+
+async def test_releasing_costs_nothing(shared: Shared) -> None:
+    ask = asking(hold(shared, 300))
+    await shared.store.settle(ending(ask, await shared.store.admit(ask)))
+    assert await standing(shared) == (0, 0)
+    assert await shared.client.exists(shared.key("budget:amounts")) == 0
+    assert await shared.client.exists(shared.key("budget:leases")) == 0
+
+
+async def test_a_cost_above_the_reservation_is_shown(shared: Shared) -> None:
+    ask = asking(hold(shared, 900))
+    await shared.store.settle(ending(ask, await shared.store.admit(ask), 1200))
+    assert await standing(shared) == (1200, 0)
+    assert isinstance(await shared.store.admit(asking(hold(shared, 0))), Refused)
+
+
+async def test_what_a_dead_gateway_reserved_comes_back(shared: Shared) -> None:
+    await shared.store.admit(asking(hold(shared, 1000), lease_ms=5000))
+    shared.time.ms += 4999
+    assert await standing(shared) == (0, 1000)
+    shared.time.ms += 1
+    assert await standing(shared) == (0, 0)
+    assert isinstance(await shared.store.admit(asking(hold(shared, 1000))), Admitted)
+
+
+async def test_a_cost_after_the_lease_still_counts_once(shared: Shared) -> None:
+    ask = asking(hold(shared, 300), lease_ms=5000)
+    ended = ending(ask, await shared.store.admit(ask), 120)
+    shared.time.ms += 5000
+    assert await standing(shared) == (0, 0)
+    for _ in range(3):
+        await shared.store.settle(ended)
+        assert await standing(shared) == (120, 0)
+
+
+async def test_an_ended_lease_is_forgotten_after_a_day(shared: Shared) -> None:
+    ask = asking(hold(shared, 300), lease_ms=5000)
+    ended = ending(ask, await shared.store.admit(ask), 120)
+    shared.time.ms += 5000
+    await standing(shared)
+    shared.time.ms += 24 * 3_600_000
+    await standing(shared)
+    assert await shared.client.exists(shared.key("budget:amounts")) == 0
+    await shared.store.settle(ended)
+    assert await standing(shared) == (0, 0)
+
+
+async def test_settling_something_that_was_never_reserved_does_nothing(shared: Shared) -> None:
+    """The gateway does this when it cannot know whether its reservation was made."""
+    ask = asking(hold(shared, 300))
+    answer = await shared.store.admit(asking(hold(shared, 100)))
+    await shared.store.settle(ending(ask, answer, 120))
+    assert await standing(shared) == (0, 100)
+
+
+async def test_a_top_up_takes_from_all_budgets_or_none(shared: Shared) -> None:
+    team, org = hold(shared, 300, name="team"), hold(shared, 300, name="org", limit=700)
+    ask = asking(team, org)
+    answer = await shared.store.admit(ask)
+    assert await shared.store.top_up(ask.id, ask.holds)
+    assert not await shared.store.top_up(ask.id, ask.holds)
+    looking = asking(hold(shared, 10**9, name="team"), hold(shared, 10**9, name="org"))
+    assert totals(await shared.store.admit(looking)) == [(0, 600), (0, 600)]
+    await shared.store.settle(ending(ask, answer, 500))
+    assert totals(await shared.store.admit(looking)) == [(500, 0), (500, 0)]
+
+
+async def test_no_top_up_without_a_live_lease(shared: Shared) -> None:
+    ask = asking(hold(shared, 300), lease_ms=5000)
+    assert not await shared.store.top_up(ask.id, ask.holds)
+    await shared.store.admit(ask)
+    shared.time.ms += 5000
+    assert not await shared.store.top_up(ask.id, ask.holds)
+    assert await standing(shared) == (0, 0)
+
+
+async def test_a_top_up_ignores_a_budget_that_only_alerts(shared: Shared) -> None:
+    ask = asking(hold(shared, 900, blocks=False))
+    await shared.store.admit(ask)
+    assert await shared.store.top_up(ask.id, ask.holds)

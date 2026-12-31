@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 import anyio
 import pytest
 
-from tallygate.limits.asks import Admitted, Bucket, Refused, Settlement, Slot
+from tallygate.limits.asks import Admitted, Bucket, Refused, Slot
 
-from .conftest import asking
+from .conftest import asking, ending
 
 if TYPE_CHECKING:
     from .conftest import Shared
@@ -39,10 +39,10 @@ async def test_only_so_many_at_once(shared: Shared) -> None:
 async def test_a_request_that_ends_makes_room_once(shared: Shared) -> None:
     two = slot(shared, 2)
     first, second = asking(two), asking(two)
-    await shared.store.admit(first)
+    ended = ending(first, await shared.store.admit(first))
     await shared.store.admit(second)
     for _ in range(3):
-        await shared.store.settle(Settlement(id=first.id, slots=(two,)))
+        await shared.store.settle(ended)
     assert isinstance(await shared.store.admit(asking(two)), Admitted)
     assert isinstance(await shared.store.admit(asking(two)), Refused)
 

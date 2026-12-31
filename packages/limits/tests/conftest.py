@@ -10,7 +10,8 @@ import pytest
 
 from tallygate.config.documents import BudgetSpec, RateLimitSpec
 from tallygate.config.snapshot import Entry, SnapshotKey
-from tallygate.limits.asks import Ask, Bucket, Hold, Slot
+from tallygate.core.money import Money
+from tallygate.limits.asks import Admitted, Ask, Bucket, Correction, Hold, Settlement, Slot
 from tallygate.limits.redis_store import RedisStore, connect
 
 if TYPE_CHECKING:
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     from redis.asyncio import Redis
 
     from tallygate.config.types import Scope
-    from tallygate.limits.asks import Limit
+    from tallygate.limits.asks import Limit, Refused
 
 START_MS = 1_800_000_000_000
 
@@ -90,4 +91,24 @@ def asking(*limits: Limit, lease_ms: int = 60_000) -> Ask:
         buckets=tuple(one for one in limits if isinstance(one, Bucket)),
         slots=tuple(one for one in limits if isinstance(one, Slot)),
         holds=tuple(one for one in limits if isinstance(one, Hold)),
+    )
+
+
+def ending(
+    ask: Ask, answer: Admitted | Refused, spent: int = 0, used: dict[str, int] | None = None
+) -> Settlement:
+    """The end of an admitted request that cost `spent` micro-dollars, and used so many tokens
+    of the buckets with these keys."""
+    assert isinstance(answer, Admitted)
+    return Settlement(
+        id=ask.id,
+        at_ms=answer.at_ms,
+        slots=ask.slots,
+        holds=ask.holds,
+        spent=Money(spent),
+        corrections=tuple(
+            Correction(bucket=bucket, used=used[bucket.key], taken=level.taken)
+            for bucket, level in zip(ask.buckets, answer.levels, strict=True)
+            if used and bucket.key in used
+        ),
     )

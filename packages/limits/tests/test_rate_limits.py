@@ -10,7 +10,7 @@ import pytest
 from tallygate.limits.asks import Admitted, Bucket, Level, Refused
 from tallygate.limits.redis_store import RedisStore
 
-from .conftest import asking
+from .conftest import asking, ending
 
 if TYPE_CHECKING:
     from .conftest import Shared
@@ -91,7 +91,7 @@ async def test_tokens_are_taken_by_their_number(shared: Shared) -> None:
     answer = await shared.store.admit(asking(tokens(shared, 1000, 400)))
     assert isinstance(answer, Admitted)
     assert answer.at_ms == shared.time.ms
-    assert answer.levels == (Level(remaining=600, reset_ms=24_000),)
+    assert answer.levels == (Level(remaining=600, reset_ms=24_000, taken=400),)
     refused = await shared.store.admit(asking(tokens(shared, 1000, 601)))
     assert isinstance(refused, Refused)
     assert refused.wait_ms == 60
@@ -106,7 +106,7 @@ async def test_more_than_a_minutes_worth_waits_for_an_empty_bucket(shared: Share
     shared.time.ms += refused.wait_ms
     admitted = await shared.store.admit(asking(large))
     assert isinstance(admitted, Admitted)
-    assert admitted.levels == (Level(remaining=0, reset_ms=180_000),)
+    assert admitted.levels == (Level(remaining=0, reset_ms=180_000, taken=3001),)
     after = await shared.store.admit(asking(small))
     assert isinstance(after, Refused)
     assert after.wait_ms == 120_060
@@ -139,6 +139,55 @@ async def test_an_empty_bucket_is_forgotten(shared: Shared) -> None:
     await shared.store.admit(ask)
     left = await shared.client.pttl(ask.buckets[0].key)
     assert 1000 < left <= 2000
+
+
+async def remaining(shared: Shared, bucket: Bucket) -> int:
+    looking = Bucket(key=bucket.key, limit=bucket.limit, cost=0)
+    return (await shared.store.admit(asking(looking))).levels[0].remaining
+
+
+@pytest.mark.parametrize(("used", "left"), [(100, 900), (400, 600), (700, 300), (1500, 0)])
+async def test_tokens_are_corrected_once(shared: Shared, used: int, left: int) -> None:
+    bucket = tokens(shared, 1000, 400)
+    ask = asking(bucket)
+    ended = ending(ask, await shared.store.admit(ask), used={bucket.key: used})
+    for _ in range(3):
+        await shared.store.settle(ended)
+        assert await remaining(shared, bucket) == left
+
+
+async def test_a_correction_never_takes_away_what_others_took(shared: Shared) -> None:
+    """The first request has leaked out by the time it ends. What is left is the second's."""
+    bucket = tokens(shared, 1000, 900)
+    ask = asking(bucket)
+    first = await shared.store.admit(ask)
+    shared.time.ms += 60_000
+    await shared.store.admit(asking(tokens(shared, 1000, 800)))
+    await shared.store.settle(ending(ask, first, used={bucket.key: 0}))
+    assert await remaining(shared, bucket) == 200
+
+
+async def test_a_correction_gives_back_only_what_has_not_leaked(shared: Shared) -> None:
+    bucket = tokens(shared, 1000, 900)
+    ask = asking(bucket)
+    first = await shared.store.admit(ask)
+    shared.time.ms += 30_000
+    await shared.store.admit(asking(tokens(shared, 1000, 100)))
+    assert await remaining(shared, bucket) == 500
+    await shared.store.settle(ending(ask, first, used={bucket.key: 300}))
+    # 400 of the first were left, and it gets those back. The 100 of the second stay.
+    assert await remaining(shared, bucket) == 900
+
+
+async def test_a_correction_after_the_bucket_was_forgotten(shared: Shared) -> None:
+    bucket = tokens(shared, 1000, 900)
+    ask = asking(bucket)
+    first = await shared.store.admit(ask)
+    await shared.client.delete(bucket.key)
+    shared.time.ms += 90_000
+    await shared.store.admit(asking(tokens(shared, 1000, 950)))
+    await shared.store.settle(ending(ask, first, used={bucket.key: 0}))
+    assert await remaining(shared, bucket) == 50
 
 
 async def test_the_time_is_the_servers(shared: Shared) -> None:
