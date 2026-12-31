@@ -59,6 +59,7 @@ nav:
       - adr/0007-wire-models.md
       - adr/0008-config-documents.md
       - adr/0009-parameter-support.md
+      - adr/0010-budget-reservations.md
       - adr/0013-worker-model.md
       - adr/0015-prices-that-depend-on-the-request.md
       - adr/0016-store-and-tenancy.md
