@@ -7,7 +7,7 @@ import pytest
 from tallygate.config.types import Scope
 from tallygate.limits.rules import Rules
 
-from .conftest import gateway_key, rate_limit
+from .conftest import budget, gateway_key, rate_limit
 
 
 @pytest.mark.parametrize(
@@ -25,8 +25,8 @@ from .conftest import gateway_key, rate_limit
     ],
 )
 def test_scopes(scope: Scope, applies: bool) -> None:
-    rules = Rules([rate_limit("one", scope)])
-    assert bool(rules.of(gateway_key(), "chat")) is applies
+    assert bool(Rules([rate_limit("one", scope)]).of(gateway_key(), "chat")) is applies
+    assert bool(Rules(budgets=[budget("one", scope)]).of(gateway_key(), "chat")) is applies
 
 
 def test_every_level_applies_at_once() -> None:
@@ -38,9 +38,11 @@ def test_every_level_applies_at_once() -> None:
         Scope(route="chat"),
         Scope(key="aaaaaaaa"),
     ]
-    rules = Rules([rate_limit(*one) for one in zip(names, scopes, strict=True)])
+    both = list(zip(names, scopes, strict=True))
+    rules = Rules([rate_limit(*one) for one in both], [budget(*one) for one in both])
     applying = rules.of(gateway_key(), "chat")
     assert [limit.name for limit in applying.rate_limits] == names
+    assert [limit.name for limit in applying.budgets] == names
 
 
 def test_a_limit_on_a_key_applies_to_the_keys_rotated_from_it() -> None:
