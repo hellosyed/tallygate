@@ -8,8 +8,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from tallygate.core.openai.errors import ErrorDetail, ErrorResponse
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 class ErrorClass(StrEnum):
@@ -33,12 +37,19 @@ class GatewayError(Exception):
     code: str | None = "internal_error"
 
     def __init__(
-        self, message: str, *, param: str | None = None, retry_after: timedelta | None = None
+        self,
+        message: str,
+        *,
+        param: str | None = None,
+        retry_after: timedelta | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.param = param
         self.retry_after = retry_after
+        self.headers = dict(headers or {})
+        """More headers for the reply, such as how much of a limit is left."""
 
 
 class InvalidRequestError(GatewayError):
@@ -124,6 +135,12 @@ class ServiceUnavailableError(GatewayError):
     code = "service_unavailable"
 
 
+class LimitsUnavailableError(ServiceUnavailableError):
+    """A limit or budget cannot be checked, and is set to refuse requests then."""
+
+    code = "limits_unavailable"
+
+
 class NotReadyError(ServiceUnavailableError):
     """The gateway has no config yet: not from the control plane, and none kept on disk."""
 
@@ -178,7 +195,7 @@ def error_reply(error: Exception) -> ErrorReply:
     """The reply for any exception. Anything but a `GatewayError` stays anonymous."""
     if not isinstance(error, GatewayError):
         error = GatewayError("The gateway had an internal error.")
-    headers = {}
+    headers = dict(error.headers)
     if error.retry_after is not None:
         # Rounded up, so that a client that waits this long is not early.
         headers["Retry-After"] = str(-(-error.retry_after // timedelta(seconds=1)))
