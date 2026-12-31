@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from importlib.resources import files
+from itertools import batched
 from typing import TYPE_CHECKING
 
 from redis.asyncio import BlockingConnectionPool, Redis
@@ -14,7 +15,7 @@ from tallygate.core.money import Money
 from tallygate.limits.asks import Admitted, Level, Refused, Totals
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Sequence
 
     from tallygate.limits.asks import Ask, Hold, Limit, Settlement
 
@@ -41,7 +42,8 @@ def connect(url: str, *, timeout_seconds: float = 1.0, max_connections: int = 10
 
 
 def _script(name: str) -> str:
-    return (files("tallygate.limits") / f"{name}.lua").read_text()
+    folder = files("tallygate.limits")
+    return "\n".join((folder / f"{part}.lua").read_text() for part in ("common", name))
 
 
 class RedisStore:
@@ -50,6 +52,7 @@ class RedisStore:
     def __init__(self, client: Redis, *, now_ms: Callable[[], int] | None = None) -> None:
         self._now_ms = now_ms
         self._admit = client.register_script(_script("admit"))
+        self._top_up = client.register_script(_script("top_up"))
         self._settle = client.register_script(_script("settle"))
 
     async def admit(self, ask: Ask) -> Admitted | Refused:
@@ -59,16 +62,7 @@ class RedisStore:
             "lease": ask.lease_ms,
             "buckets": [{"limit": one.limit, "cost": one.cost} for one in ask.buckets],
             "slots": [{"limit": one.limit} for one in ask.slots],
-            "budgets": [
-                {
-                    "limit": one.limit.micros,
-                    "amount": one.amount.micros,
-                    "blocks": one.blocks,
-                    "settled": one.settled.micros,
-                    "forget_at": one.forget_at_ms,
-                }
-                for one in ask.holds
-            ],
+            "budgets": _budgets(ask.holds),
         }
         keys = [
             *(one.key for one in ask.buckets),
@@ -77,19 +71,43 @@ class RedisStore:
         ]
         answer = [int(number) for number in await self._admit(keys=keys, args=[json.dumps(asked)])]
         admitted, refused_by, wait_ms, at_ms = answer[:_HEAD]
-        end = _HEAD + 2 * len(ask.buckets)
-        levels = tuple(Level(*pair) for pair in _pairs(answer[_HEAD:end]))
-        totals = tuple(
-            Totals(Money(spent), Money(reserved)) for spent, reserved in _pairs(answer[end:])
-        )
+        end = _HEAD + 3 * len(ask.buckets)
+        levels = tuple(Level(*three) for three in batched(answer[_HEAD:end], 3))
+        totals = tuple(Totals(*map(Money, two)) for two in batched(answer[end:], 2))
         if admitted:
             return Admitted(at_ms=at_ms, levels=levels, totals=totals)
         limits: list[Limit] = [*ask.buckets, *ask.slots, *ask.holds]
         return Refused(by=limits[refused_by - 1], wait_ms=wait_ms, levels=levels, totals=totals)
 
+    async def top_up(self, request_id: str, holds: tuple[Hold, ...]) -> bool:
+        asked = {**self._time(), "id": request_id, "budgets": _budgets(holds)}
+        return bool(await self._top_up(keys=_budget_keys(holds), args=[json.dumps(asked)]))
+
     async def settle(self, settlement: Settlement) -> None:
-        settled = {"id": settlement.id, "slots": len(settlement.slots)}
-        await self._settle(keys=[one.key for one in settlement.slots], args=[json.dumps(settled)])
+        settled = {
+            **self._time(),
+            "id": settlement.id,
+            "at": settlement.at_ms,
+            "slots": len(settlement.slots),
+            "budgets": len(settlement.holds),
+            "spent": settlement.spent.micros,
+            "buckets": [
+                {
+                    "limit": one.bucket.limit,
+                    "reserved": one.bucket.cost,
+                    "used": one.used,
+                    "taken": one.taken,
+                }
+                for one in settlement.corrections
+            ],
+        }
+        keys = [
+            *(one.key for one in settlement.slots),
+            *_budget_keys(settlement.holds),
+            *(one.bucket.key for one in settlement.corrections),
+            f"tallygate:corrected:{settlement.id}",
+        ]
+        await self._settle(keys=keys, args=[json.dumps(settled)])
 
     def _time(self) -> dict[str, int]:
         return {} if self._now_ms is None else {"now": self._now_ms()}
@@ -99,5 +117,14 @@ def _budget_keys(holds: Sequence[Hold]) -> list[str]:
     return [name for one in holds for name in (one.key, f"{one.key}:amounts", f"{one.key}:leases")]
 
 
-def _pairs(numbers: Sequence[int]) -> Iterator[tuple[int, int]]:
-    return zip(numbers[::2], numbers[1::2], strict=True)
+def _budgets(holds: Sequence[Hold]) -> list[dict[str, int | bool]]:
+    return [
+        {
+            "limit": one.limit.micros,
+            "amount": one.amount.micros,
+            "blocks": one.blocks,
+            "settled": one.settled.micros,
+            "forget_at": one.forget_at_ms,
+        }
+        for one in holds
+    ]
