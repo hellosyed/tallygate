@@ -15,7 +15,7 @@ from tallygate.limits.asks import Admitted, Level, Refused
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from tallygate.limits.asks import Ask
+    from tallygate.limits.asks import Ask, Bucket, Settlement, Slot
 
 _HEAD = 4
 """How many numbers come before the levels in the answer of `admit.lua`."""
@@ -49,23 +49,32 @@ class RedisStore:
     def __init__(self, client: Redis, *, now_ms: Callable[[], int] | None = None) -> None:
         self._now_ms = now_ms
         self._admit = client.register_script(_script("admit"))
+        self._settle = client.register_script(_script("settle"))
 
     async def admit(self, ask: Ask) -> Admitted | Refused:
         asked = {
             **self._time(),
+            "id": ask.id,
+            "lease": ask.lease_ms,
             "buckets": [{"limit": one.limit, "cost": one.cost} for one in ask.buckets],
+            "slots": [{"limit": one.limit} for one in ask.slots],
         }
+        limits: list[Bucket | Slot] = [*ask.buckets, *ask.slots]
         answer = [
             int(number)
             for number in await self._admit(
-                keys=[one.key for one in ask.buckets], args=[json.dumps(asked)]
+                keys=[one.key for one in limits], args=[json.dumps(asked)]
             )
         ]
         admitted, refused_by, wait_ms, at_ms = answer[:_HEAD]
         levels = _levels(answer[_HEAD:])
         if admitted:
             return Admitted(at_ms=at_ms, levels=levels)
-        return Refused(by=ask.buckets[refused_by - 1], wait_ms=wait_ms, levels=levels)
+        return Refused(by=limits[refused_by - 1], wait_ms=wait_ms, levels=levels)
+
+    async def settle(self, settlement: Settlement) -> None:
+        settled = {"id": settlement.id, "slots": len(settlement.slots)}
+        await self._settle(keys=[one.key for one in settlement.slots], args=[json.dumps(settled)])
 
     def _time(self) -> dict[str, int]:
         return {} if self._now_ms is None else {"now": self._now_ms()}
