@@ -14,6 +14,7 @@ import anyio.to_thread
 import httpx2
 from redis.exceptions import RedisError
 
+from tallygate.config.budget_state import BUDGET_STATE_PATH, BudgetStateError, read_budget_state
 from tallygate.config.snapshot import CHANNEL, SnapshotError, from_file, read_signed, to_file
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
     from redis.asyncio import Redis
 
+    from tallygate.config.budget_state import BudgetState
     from tallygate.config.signing import InternalSecrets
     from tallygate.config.snapshot import Snapshot
     from tallygate.dataplane.runtime import Current, Runtime
@@ -46,6 +48,8 @@ class SnapshotSource:
     build: Callable[[Snapshot], Runtime]
     path: Path | None
     """Where the last good snapshot is kept. `None` keeps none."""
+    on_budgets: Callable[[BudgetState], None] | None = None
+    """Gets what budgets have settled, after each poll. `None` does not ask for it."""
     poll_seconds: float = 10.0
     timeout_seconds: float = 5.0
     transport: httpx2.AsyncBaseTransport | None = None
@@ -84,16 +88,11 @@ class SnapshotSource:
 
     async def poll(self) -> bool:
         """Ask the control plane once. Whether a new snapshot is in use now."""
-        headers = {"authorization": f"Bearer {self.secrets.token()}"}
-        if self._snapshot is not None:
-            headers["if-none-match"] = f'"{self._snapshot.sha256}"'
-        try:
-            async with httpx2.AsyncClient(
-                transport=self.transport, timeout=self.timeout_seconds, trust_env=False
-            ) as client:
-                answer = await client.get(self.url.rstrip("/") + SNAPSHOT_PATH, headers=headers)
-        except httpx2.HTTPError as error:
-            logger.warning("cannot reach the control plane: %s", type(error).__name__)
+        known = self._snapshot
+        answer = await self._get(
+            SNAPSHOT_PATH, {} if known is None else {"if-none-match": f'"{known.sha256}"'}
+        )
+        if answer is None:
             return False
         if answer.status_code == httpx2.codes.NOT_MODIFIED:
             await self._save()
@@ -111,12 +110,42 @@ class SnapshotSource:
         logger.info("serving snapshot version %d", snapshot.version)
         return True
 
+    async def poll_budgets(self) -> None:
+        """Ask once what budgets have settled. If that fails, what was known before stays."""
+        if self.on_budgets is None:
+            return
+        answer = await self._get(BUDGET_STATE_PATH, {})
+        if answer is None:
+            return
+        if answer.status_code != httpx2.codes.OK:
+            logger.warning("the control plane answered %d for the budgets", answer.status_code)
+            return
+        signature = answer.headers.get(SIGNATURE_HEADER, "")
+        try:
+            state = read_budget_state(answer.content, signature, self.secrets)
+        except BudgetStateError as error:
+            logger.warning("the settled budgets are refused: %s", error)
+            return
+        self.on_budgets(state)
+
+    async def _get(self, path: str, headers: dict[str, str]) -> httpx2.Response | None:
+        headers = {"authorization": f"Bearer {self.secrets.token()}", **headers}
+        try:
+            async with httpx2.AsyncClient(
+                transport=self.transport, timeout=self.timeout_seconds, trust_env=False
+            ) as client:
+                return await client.get(self.url.rstrip("/") + path, headers=headers)
+        except httpx2.HTTPError as error:
+            logger.warning("cannot reach the control plane: %s", type(error).__name__)
+            return None
+
     async def run(self) -> None:
         """Poll until cancelled: every `poll_seconds`, and whenever `poll_now` is called."""
         while True:
             self._wake = anyio.Event()
             try:
                 await self.poll()
+                await self.poll_budgets()
             except Exception:
                 # A bug in building a runtime must not stop the polls that bring the fix.
                 logger.exception("polling for a snapshot failed")

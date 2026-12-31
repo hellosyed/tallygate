@@ -20,6 +20,7 @@ from tallygate.store.guard import ORG_OPTION
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
+    from datetime import datetime
     from uuid import UUID
 
     from sqlalchemy import Executable, Result, RowMapping
@@ -589,6 +590,21 @@ class ConfigVersions(_Scoped):
         raise VersionConflictError("other control planes kept taking the next version")
 
 
+class BudgetLedger(_Scoped):
+    """What budgets have spent, by period (ADR 0010)."""
+
+    async def since(self, start: datetime) -> list[records.SettledBudget]:
+        """The periods that started then or later."""
+        table = schema.budget_ledger
+        columns = [table.c[item.name] for item in fields(records.SettledBudget)]
+        found = await self._rows(
+            select(*columns)
+            .where(self._in_org(table), table.c.period_start >= start)
+            .order_by(table.c.budget_id, table.c.period_start)
+        )
+        return [records.SettledBudget(**row) for row in found]
+
+
 class Scopes(_Scoped):
     """What refers to a scope. A scope is not a foreign key, so nothing else stops a team,
     project or route from being deleted while a limit, budget or policy still applies to it."""
@@ -648,6 +664,7 @@ class OrgScope:
         self.policy_bindings = PolicyBindings(connection, org)
         self.rate_limits = Controls(connection, org, schema.rate_limits, records.RateLimit)
         self.budgets = Controls(connection, org, schema.budgets, records.Budget)
+        self.budget_ledger = BudgetLedger(connection, org)
         self.scopes = Scopes(connection, org)
         self.audit_log = AuditLog(connection, org)
         self.config_versions = ConfigVersions(connection, org)

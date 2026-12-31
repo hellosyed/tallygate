@@ -8,6 +8,7 @@ import random
 import stat
 import uuid
 from contextlib import AsyncExitStack
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, override
 
 import anyio
@@ -16,6 +17,7 @@ import pytest
 from pydantic import SecretStr
 
 from tallygate.config import crypto, tokens
+from tallygate.config.budget_state import BUDGET_STATE_PATH, BudgetState, SettledTotal
 from tallygate.config.signing import InternalSecrets, generate_internal_secret
 from tallygate.config.snapshot import Snapshot, SnapshotConfig, to_file
 from tallygate.core.clock import SystemClock
@@ -527,3 +529,43 @@ async def test_a_bug_does_not_stop_the_listener(caplog: pytest.LogCaptureFixture
         await listen_for_changes(broken, source_of_polls(), max_delay=0.01)  # type: ignore[arg-type]
     assert broken.tries > 1
     assert "listening for config changes failed" in caplog.text
+
+
+async def test_settled_budgets_are_polled_too(
+    keys: InternalSecrets, keyring: crypto.Keyring
+) -> None:
+    state = BudgetState(
+        totals=(
+            SettledTotal(
+                budget=uuid.UUID(int=1),
+                period_start=datetime(2027, 1, 1, tzinfo=UTC),
+                spent_micros=5,
+            ),
+        )
+    )
+    data = state.to_json()
+    answers = [
+        httpx2.Response(200, content=data, headers={SIGNATURE_HEADER: keys.sign(data)}),
+        httpx2.Response(200, content=data, headers={SIGNATURE_HEADER: "wrong"}),
+        httpx2.Response(200, content=data),
+        httpx2.Response(503),
+    ]
+    asked: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request)
+        if not answers:
+            raise httpx2.ConnectError("down")
+        return answers.pop(0)
+
+    told: list[BudgetState] = []
+    polling = source(keys, keyring, ControlPlane(keys), None)
+    polling.transport = httpx2.MockTransport(handle)
+    await polling.poll_budgets()
+    assert asked == []
+    polling.on_budgets = told.append
+    for _ in range(5):
+        await polling.poll_budgets()
+    assert told == [state]
+    assert {request.url.path for request in asked} == {BUDGET_STATE_PATH}
+    assert {request.headers["authorization"] for request in asked} == {f"Bearer {keys.token()}"}

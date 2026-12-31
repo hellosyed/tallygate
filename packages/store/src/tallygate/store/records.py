@@ -264,6 +264,15 @@ class Budget(Changes):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class SettledBudget:
+    """What a budget has spent in one period, from usage that is settled."""
+
+    budget_id: UUID
+    period_start: datetime
+    spent_micros: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AuditEvent(Record):
     id: UUID
     actor_type: str

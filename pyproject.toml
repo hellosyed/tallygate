@@ -83,6 +83,7 @@ required-imports = ["from __future__ import annotations"]
 runtime-evaluated-base-classes = [
     "pydantic.BaseModel",
     "pydantic_settings.BaseSettings",
+    "tallygate.config.snapshot.SnapshotModel",
     "tallygate.config.types.ConfigModel",
     "tallygate.core.openai.base.WireModel",
 ]
