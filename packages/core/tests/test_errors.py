@@ -109,6 +109,11 @@ def test_retry_after_is_whole_seconds_rounded_up(wait: timedelta, header: str) -
         assert error_reply(error).headers == {"Retry-After": header}
 
 
+def test_an_error_can_bring_headers() -> None:
+    error = RateLimitedError("Wait.", retry_after=timedelta(seconds=2), headers={"x-left": "0"})
+    assert error_reply(error).headers == {"x-left": "0", "Retry-After": "2"}
+
+
 def test_no_retry_after_unless_known() -> None:
     assert error_reply(RateLimitedError("no")).headers == {}
     assert error_reply(BudgetExceededError("no")).headers == {}
