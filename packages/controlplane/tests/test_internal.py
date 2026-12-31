@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import anyio
@@ -13,6 +14,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 from starlette.applications import Starlette
 
+from tallygate.config.budget_state import BUDGET_STATE_PATH, SettledTotal, read_budget_state
 from tallygate.config.signing import InternalSecrets, generate_internal_secret
 from tallygate.config.snapshot import read_signed
 from tallygate.controlplane import command
@@ -23,7 +25,8 @@ from tallygate.controlplane.internal import (
     InternalServices,
     create_internal_app,
 )
-from tallygate.store import records
+from tallygate.core.clock import ManualClock
+from tallygate.store import guard, records, schema
 from tallygate.store.repositories import OrgScope
 
 if TYPE_CHECKING:
@@ -39,6 +42,8 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 INTERNAL = "http://internal.test"
+NOW = datetime(2027, 1, 31, 12, tzinfo=UTC)
+PATHS = pytest.mark.parametrize("path", [SNAPSHOT_PATH, BUDGET_STATE_PATH])
 
 
 @pytest.fixture
@@ -55,7 +60,10 @@ async def internal(
         async with connection.begin_nested():
             yield connection
 
-    app = create_internal_app(InternalServices(read=savepoint, write=savepoint, secrets=keys))
+    services = InternalServices(
+        read=savepoint, write=savepoint, secrets=keys, clock=ManualClock(NOW)
+    )
+    app = create_internal_app(services)
     async with httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app), base_url=INTERNAL
     ) as client:
@@ -66,19 +74,23 @@ def bearer(keys: InternalSecrets) -> dict[str, str]:
     return {"authorization": f"Bearer {keys.token()}"}
 
 
+@PATHS
 @pytest.mark.parametrize(
     "headers",
     [{}, {"authorization": "Bearer wrong"}, {"authorization": "Basic abc"}],
 )
 async def test_only_gateways_with_the_token(
-    internal: httpx2.AsyncClient, world: World, headers: dict[str, str]
+    internal: httpx2.AsyncClient, world: World, headers: dict[str, str], path: str
 ) -> None:
-    answer = await internal.get(SNAPSHOT_PATH, headers=headers)
+    answer = await internal.get(path, headers=headers)
     assert (answer.status_code, answer.json()["error"]["type"]) == (401, "unauthenticated")
 
 
-async def test_never_an_empty_snapshot(internal: httpx2.AsyncClient, keys: InternalSecrets) -> None:
-    answer = await internal.get(SNAPSHOT_PATH, headers=bearer(keys))
+@PATHS
+async def test_never_an_empty_answer(
+    internal: httpx2.AsyncClient, keys: InternalSecrets, path: str
+) -> None:
+    answer = await internal.get(path, headers=bearer(keys))
     assert (answer.status_code, answer.json()["error"]["type"]) == (503, "no_organization")
 
 
@@ -117,7 +129,45 @@ async def test_versions_and_etags(
     assert (newer.version, [p.name for p in newer.config.providers]) == (2, ["openai"])
 
 
-async def test_a_store_that_fails(keys: InternalSecrets) -> None:
+async def test_settled_budgets(
+    internal: httpx2.AsyncClient,
+    keys: InternalSecrets,
+    world: World,
+    services: Services,
+    connection: AsyncConnection,
+) -> None:
+    empty = await internal.get(BUDGET_STATE_PATH, headers=bearer(keys))
+    assert empty.status_code == 200, empty.text
+    assert read_budget_state(empty.content, empty.headers[SIGNATURE_HEADER], keys).totals == ()
+
+    budget = await OrgScope(connection, world.org.id).budgets.add(
+        records.Budget(
+            id=services.ids.new(),
+            name="monthly",
+            scope_type="team",
+            scope_id=world.team.id,
+            period="month",
+            limit_micros=1_000_000,
+        )
+    )
+    this_month = datetime(2027, 1, 1, tzinfo=UTC)
+    rows = [
+        {"org_id": world.org.id, "budget_id": budget.id, "period_start": start, "spent_micros": 7}
+        for start in (datetime(2026, 12, 1, tzinfo=UTC), this_month)
+    ]
+    await connection.execute(
+        schema.budget_ledger.insert(), rows, execution_options={guard.ORG_OPTION: world.org.id}
+    )
+    answer = await internal.get(BUDGET_STATE_PATH, headers=bearer(keys))
+    assert answer.headers["cache-control"] == "no-store"
+    state = read_budget_state(answer.content, answer.headers[SIGNATURE_HEADER], keys)
+    assert state.totals == (
+        SettledTotal(budget=budget.id, period_start=this_month, spent_micros=7),
+    )
+
+
+@PATHS
+async def test_a_store_that_fails(keys: InternalSecrets, path: str) -> None:
     @asynccontextmanager
     async def broken() -> AsyncIterator[AsyncConnection]:
         raise OperationalError("SELECT 1", {}, Exception("gone"))
@@ -127,7 +177,7 @@ async def test_a_store_that_fails(keys: InternalSecrets) -> None:
     async with httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app), base_url=INTERNAL
     ) as client:
-        answer = await client.get(SNAPSHOT_PATH, headers=bearer(keys))
+        answer = await client.get(path, headers=bearer(keys))
     assert (answer.status_code, answer.json()["error"]["type"]) == (503, "store_unavailable")
 
 

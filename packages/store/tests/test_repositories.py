@@ -60,6 +60,7 @@ REPOSITORY_CLASSES = (
     repositories.Users,
     repositories.ApiKeys,
     repositories.Controls,
+    repositories.BudgetLedger,
     repositories.Scopes,
     repositories.ConfigVersions,
     repositories.SignInAttempts,
@@ -803,6 +804,37 @@ async def test_config_versions_only_go_up(store: AsyncEngine, orgs: tuple[Org, O
             await connection.execute(
                 delete(schema.config_versions).where(schema.config_versions.c.org_id == org),
                 execution_options={guard.ORG_OPTION: org},
+            )
+
+
+async def test_the_ledger_tells_recent_periods(store: AsyncEngine, orgs: tuple[Org, Org]) -> None:
+    ours, theirs = orgs
+    start = datetime(2027, 1, 1, tzinfo=UTC)
+    earlier = start - timedelta(days=1)
+    async with store.begin() as connection:
+        for org, spent in ((ours, 5), (theirs, 7)):
+            await connection.execute(
+                schema.budget_ledger.insert(),
+                [
+                    {
+                        "org_id": org.id,
+                        "budget_id": org.budget.id,
+                        "period_start": period,
+                        "spent_micros": spent,
+                    }
+                    for period in (earlier, start)
+                ],
+                execution_options={guard.ORG_OPTION: org.id},
+            )
+        ledger = OrgScope(connection, ours.id).budget_ledger
+        assert await ledger.since(start) == [
+            records.SettledBudget(budget_id=ours.budget.id, period_start=start, spent_micros=5)
+        ]
+        assert [one.period_start for one in await ledger.since(earlier)] == [earlier, start]
+        for org in orgs:
+            await connection.execute(
+                delete(schema.budget_ledger).where(schema.budget_ledger.c.org_id == org.id),
+                execution_options={guard.ORG_OPTION: org.id},
             )
 
 
