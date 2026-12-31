@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from tallygate.core.money import Money
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -25,6 +28,24 @@ class Slot:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Hold:
+    """A budget in its current period, and what the request reserves of it."""
+
+    key: str
+    limit: Money
+    amount: Money
+    blocks: bool
+    """Whether it refuses a request that it has no room for."""
+    forget_at_ms: int
+    """When its counters can go. Some time after the period, for requests that end late."""
+    settled: Money
+    """What to start from if the store has no counters for it."""
+
+
+type Limit = Bucket | Slot | Hold
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Ask:
     id: str
     """The request's. What it holds is kept under this."""
@@ -33,6 +54,7 @@ class Ask:
     a gateway that died."""
     buckets: tuple[Bucket, ...] = ()
     slots: tuple[Slot, ...] = ()
+    holds: tuple[Hold, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,23 +67,34 @@ class Level:
     """Until it is empty again, if nothing more is taken."""
 
 
+@dataclass(frozen=True, slots=True)
+class Totals:
+    """How a budget stands after the answer."""
+
+    spent: Money
+    reserved: Money
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Admitted:
     at_ms: int
     """The store's time."""
     levels: tuple[Level, ...]
     """In the order of the buckets asked for."""
+    totals: tuple[Totals, ...]
+    """In the order of the budgets asked for."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Refused:
     """Nothing was taken."""
 
-    by: Bucket | Slot
+    by: Limit
     wait_ms: int
-    """Until the request would fit, if nothing else is admitted before it. For a slot, only a
-    time to try again."""
+    """Until the request would fit, if nothing else is admitted before it. For a slot it is
+    only a time to try again, and for a budget it is 0: waiting does not help."""
     levels: tuple[Level, ...]
+    totals: tuple[Totals, ...]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

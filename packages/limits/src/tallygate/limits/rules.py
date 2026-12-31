@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
-    from tallygate.config.documents import RateLimitSpec
+    from tallygate.config.documents import BudgetSpec, RateLimitSpec
     from tallygate.config.snapshot import Entry, SnapshotKey
     from tallygate.config.types import Scope
 
@@ -21,18 +21,26 @@ class Applying:
     """The limits of one request."""
 
     rate_limits: tuple[Entry[RateLimitSpec], ...] = ()
+    budgets: tuple[Entry[BudgetSpec], ...] = ()
 
     def __bool__(self) -> bool:
-        return bool(self.rate_limits)
+        return bool(self.rate_limits or self.budgets)
 
 
 class Rules:
     """Every limit in the config, by what it applies to."""
 
-    def __init__(self, rate_limits: Iterable[Entry[RateLimitSpec]] = ()) -> None:
+    def __init__(
+        self,
+        rate_limits: Iterable[Entry[RateLimitSpec]] = (),
+        budgets: Iterable[Entry[BudgetSpec]] = (),
+    ) -> None:
         self._rate_limits: dict[Place, list[Entry[RateLimitSpec]]] = defaultdict(list)
         for limit in rate_limits:
             self._rate_limits[_place(limit.spec.scope)].append(limit)
+        self._budgets: dict[Place, list[Entry[BudgetSpec]]] = defaultdict(list)
+        for budget in budgets:
+            self._budgets[_place(budget.spec.scope)].append(budget)
 
     def of(self, key: SnapshotKey, route: str) -> Applying:
         places = list(_places(key, route))
@@ -41,7 +49,8 @@ class Rules:
                 limit
                 for limit in _at(self._rate_limits, places)
                 if limit.spec.route in {None, route}
-            )
+            ),
+            budgets=tuple(_at(self._budgets, places)),
         )
 
 
