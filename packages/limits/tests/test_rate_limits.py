@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 import anyio
 import pytest
 
-from tallygate.limits.asks import Admitted, Ask, Bucket, Level, Refused
+from tallygate.limits.asks import Admitted, Bucket, Level, Refused
 from tallygate.limits.redis_store import RedisStore
+
+from .conftest import asking
 
 if TYPE_CHECKING:
     from .conftest import Shared
@@ -25,7 +27,7 @@ def tokens(shared: Shared, limit: int, cost: int, name: str = "tokens") -> Bucke
 
 
 async def test_a_burst_gets_exactly_the_limit(shared: Shared) -> None:
-    ask = Ask(buckets=(requests(shared, 60),))
+    ask = asking(requests(shared, 60))
     answers: list[Admitted | Refused] = []
 
     async def send() -> None:
@@ -43,7 +45,7 @@ async def test_a_burst_gets_exactly_the_limit(shared: Shared) -> None:
 @pytest.mark.parametrize("limit", [1, 7, 60, 997])
 async def test_the_wait_is_exact(shared: Shared, limit: int) -> None:
     """7 and 997 do not divide a minute: any rounding would show here."""
-    ask = Ask(buckets=(requests(shared, limit),))
+    ask = asking(requests(shared, limit))
     for _ in range(limit):
         assert isinstance(await shared.store.admit(ask), Admitted)
     for _ in range(3):
@@ -56,7 +58,7 @@ async def test_the_wait_is_exact(shared: Shared, limit: int) -> None:
 
 
 async def test_a_minute_after_a_burst_there_is_room_for_another(shared: Shared) -> None:
-    ask = Ask(buckets=(requests(shared, 7),))
+    ask = asking(requests(shared, 7))
     for _ in range(3):
         for _ in range(7):
             assert isinstance(await shared.store.admit(ask), Admitted)
@@ -66,11 +68,11 @@ async def test_a_minute_after_a_burst_there_is_room_for_another(shared: Shared) 
 
 async def test_all_limits_or_none(shared: Shared) -> None:
     roomy, tight = requests(shared, 10, "roomy"), requests(shared, 1, "tight")
-    first = await shared.store.admit(Ask(buckets=(roomy, tight)))
+    first = await shared.store.admit(asking(roomy, tight))
     assert isinstance(first, Admitted)
     assert [level.remaining for level in first.levels] == [9, 0]
     for _ in range(5):
-        refused = await shared.store.admit(Ask(buckets=(roomy, tight)))
+        refused = await shared.store.admit(asking(roomy, tight))
         assert isinstance(refused, Refused)
         assert refused.by == tight
         assert [level.remaining for level in refused.levels] == [9, 0]
@@ -78,19 +80,19 @@ async def test_all_limits_or_none(shared: Shared) -> None:
 
 async def test_the_longest_wait_is_told(shared: Shared) -> None:
     slow, slower = requests(shared, 2, "slow"), requests(shared, 1, "slower")
-    await shared.store.admit(Ask(buckets=(slow, slower)))
-    await shared.store.admit(Ask(buckets=(slow,)))
-    refused = await shared.store.admit(Ask(buckets=(slow, slower)))
+    await shared.store.admit(asking(slow, slower))
+    await shared.store.admit(asking(slow))
+    refused = await shared.store.admit(asking(slow, slower))
     assert isinstance(refused, Refused)
     assert (refused.by, refused.wait_ms) == (slower, 60_000)
 
 
 async def test_tokens_are_taken_by_their_number(shared: Shared) -> None:
-    answer = await shared.store.admit(Ask(buckets=(tokens(shared, 1000, 400),)))
+    answer = await shared.store.admit(asking(tokens(shared, 1000, 400)))
     assert isinstance(answer, Admitted)
     assert answer.at_ms == shared.time.ms
     assert answer.levels == (Level(remaining=600, reset_ms=24_000),)
-    refused = await shared.store.admit(Ask(buckets=(tokens(shared, 1000, 601),)))
+    refused = await shared.store.admit(asking(tokens(shared, 1000, 601)))
     assert isinstance(refused, Refused)
     assert refused.wait_ms == 60
 
@@ -98,14 +100,14 @@ async def test_tokens_are_taken_by_their_number(shared: Shared) -> None:
 async def test_more_than_a_minutes_worth_waits_for_an_empty_bucket(shared: Shared) -> None:
     """It would never fit otherwise. What follows then waits for all of it."""
     large, small = tokens(shared, 1000, 3000), tokens(shared, 1000, 1)
-    assert isinstance(await shared.store.admit(Ask(buckets=(small,))), Admitted)
-    refused = await shared.store.admit(Ask(buckets=(large,)))
+    assert isinstance(await shared.store.admit(asking(small)), Admitted)
+    refused = await shared.store.admit(asking(large))
     assert isinstance(refused, Refused)
     shared.time.ms += refused.wait_ms
-    admitted = await shared.store.admit(Ask(buckets=(large,)))
+    admitted = await shared.store.admit(asking(large))
     assert isinstance(admitted, Admitted)
     assert admitted.levels == (Level(remaining=0, reset_ms=180_000),)
-    after = await shared.store.admit(Ask(buckets=(small,)))
+    after = await shared.store.admit(asking(small))
     assert isinstance(after, Refused)
     assert after.wait_ms == 120_060
 
@@ -113,14 +115,14 @@ async def test_more_than_a_minutes_worth_waits_for_an_empty_bucket(shared: Share
 async def test_nothing_from_a_bucket_that_is_full(shared: Shared) -> None:
     """Output whose size is not known before is counted afterwards, so a full bucket refuses."""
     unknown = tokens(shared, 1000, 0)
-    assert isinstance(await shared.store.admit(Ask(buckets=(unknown,))), Admitted)
+    assert isinstance(await shared.store.admit(asking(unknown)), Admitted)
     assert await shared.client.exists(unknown.key) == 0
-    await shared.store.admit(Ask(buckets=(tokens(shared, 1000, 1000),)))
-    assert isinstance(await shared.store.admit(Ask(buckets=(unknown,))), Refused)
+    await shared.store.admit(asking(tokens(shared, 1000, 1000)))
+    assert isinstance(await shared.store.admit(asking(unknown)), Refused)
 
 
 async def test_a_clock_that_steps_back_does_not_lock_the_limit(shared: Shared) -> None:
-    ask = Ask(buckets=(requests(shared, 60),))
+    ask = asking(requests(shared, 60))
     for _ in range(60):
         await shared.store.admit(ask)
     shared.time.ms -= 3_600_000
@@ -133,7 +135,7 @@ async def test_a_clock_that_steps_back_does_not_lock_the_limit(shared: Shared) -
 
 
 async def test_an_empty_bucket_is_forgotten(shared: Shared) -> None:
-    ask = Ask(buckets=(requests(shared, 60),))
+    ask = asking(requests(shared, 60))
     await shared.store.admit(ask)
     left = await shared.client.pttl(ask.buckets[0].key)
     assert 1000 < left <= 2000
@@ -143,6 +145,6 @@ async def test_the_time_is_the_servers(shared: Shared) -> None:
     """Gateways whose clocks disagree still count the same minute."""
     store = RedisStore(shared.client)
     seconds, micros = await shared.client.time()
-    answer = await store.admit(Ask(buckets=(requests(shared, 60),)))
+    answer = await store.admit(asking(requests(shared, 60)))
     assert isinstance(answer, Admitted)
     assert 0 <= answer.at_ms - (seconds * 1000 + micros // 1000) < 5000

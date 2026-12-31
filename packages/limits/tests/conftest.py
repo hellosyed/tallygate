@@ -10,6 +10,7 @@ import pytest
 
 from tallygate.config.documents import RateLimitSpec
 from tallygate.config.snapshot import Entry, SnapshotKey
+from tallygate.limits.asks import Ask, Bucket, Slot
 from tallygate.limits.redis_store import RedisStore, connect
 
 if TYPE_CHECKING:
@@ -73,3 +74,13 @@ def gateway_key(*lineage: str, team: str = "search", project: str = "checkout") 
 def rate_limit(name: str, scope: Scope, **limits: str | int) -> Entry[RateLimitSpec]:
     spec = RateLimitSpec.model_validate({"scope": scope, "requestsPerMinute": 60, **limits})
     return Entry(id=uuid.uuid4(), name=name, spec=spec)
+
+
+def asking(*limits: Bucket | Slot, lease_ms: int = 60_000) -> Ask:
+    """What one request asks for, new each time."""
+    return Ask(
+        id=str(uuid.uuid4()),
+        lease_ms=lease_ms,
+        buckets=tuple(one for one in limits if isinstance(one, Bucket)),
+        slots=tuple(one for one in limits if isinstance(one, Slot)),
+    )

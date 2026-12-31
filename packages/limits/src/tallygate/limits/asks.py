@@ -17,8 +17,22 @@ class Bucket:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Slot:
+    """A limit on the requests in progress, of which the request is one."""
+
+    key: str
+    limit: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Ask:
+    id: str
+    """The request's. What it holds is kept under this."""
+    lease_ms: int
+    """How long it can hold it. Longer than any request takes, so a lease that ends belongs to
+    a gateway that died."""
     buckets: tuple[Bucket, ...] = ()
+    slots: tuple[Slot, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,10 +57,19 @@ class Admitted:
 class Refused:
     """Nothing was taken."""
 
-    by: Bucket
+    by: Bucket | Slot
     wait_ms: int
-    """Until the request would fit, if nothing else is admitted before it."""
+    """Until the request would fit, if nothing else is admitted before it. For a slot, only a
+    time to try again."""
     levels: tuple[Level, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Settlement:
+    """How an admitted request ended."""
+
+    id: str
+    slots: tuple[Slot, ...] = ()
 
 
 class LimitStore(Protocol):
@@ -54,4 +77,8 @@ class LimitStore(Protocol):
 
     async def admit(self, ask: Ask) -> Admitted | Refused:
         """Take everything that is asked for, or nothing."""
+        ...
+
+    async def settle(self, settlement: Settlement) -> None:
+        """Give back what the request held. Can be repeated."""
         ...
