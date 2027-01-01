@@ -7,7 +7,7 @@ name: tallygate
 
 services:
   postgres:
-    image: postgres:18.7
+    image: postgres:19.0
     environment:
       POSTGRES_USER: tallygate
       POSTGRES_PASSWORD: tallygate
