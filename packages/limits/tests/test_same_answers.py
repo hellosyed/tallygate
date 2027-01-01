@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
+REMEMBERED_MS = 300_000
+"""How long a request can be settled again without correcting its tokens again."""
+
 
 @dataclass(frozen=True)
 class Send:
@@ -76,7 +79,9 @@ moves = st.lists(
 @dataclass
 class Side:
     store: LimitStore
+    time: Time
     sent: list[tuple[Ask, Admitted]] = field(default_factory=list)
+    ended: dict[str, int] = field(default_factory=dict)
 
     async def play(
         self, move: Send | End | More, ask: Ask | None
@@ -92,6 +97,9 @@ class Side:
         if isinstance(move, More):
             return await self.store.top_up(old.id, old.holds)
         used = {bucket.key: move.tokens for bucket in old.buckets if bucket.key.endswith("tokens")}
+        if self.time.ms - self.ended.setdefault(old.id, self.time.ms) >= REMEMBERED_MS:
+            # Redis forgets that it corrected the tokens by its own clock, not by this one.
+            used = {}
         await self.store.settle(ending(old, admitted, move.spent, used))
         return None
 
@@ -133,7 +141,7 @@ async def test_same_answers(redis_url: str, played: list[Send | End | More | Wai
     time = Time()
     prefix = f"test:{uuid.uuid4()}"
     async with connect(redis_url, timeout_seconds=5) as client:
-        shared, local = Side(RedisStore(client, now_ms=time)), Side(MemoryStore(time))
+        shared, local = Side(RedisStore(client, now_ms=time), time), Side(MemoryStore(time), time)
         for move in played:
             if isinstance(move, Wait):
                 time.ms += move.ms
