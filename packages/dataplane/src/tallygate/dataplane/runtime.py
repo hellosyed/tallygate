@@ -21,6 +21,7 @@ from tallygate.core.errors import (
     NotReadyError,
     RouteUnavailableError,
 )
+from tallygate.limits.rules import Rules
 from tallygate.providers.adapter import Deployment as UpstreamDeployment
 from tallygate.providers.adapter import Endpoint
 from tallygate.providers.param_support import Handling, ParamSupport
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from tallygate.config.documents import Capability, DeploymentSpec, ProviderSpec, RouteSpec
     from tallygate.config.snapshot import Entry, Snapshot, SnapshotCredential, SnapshotKey
     from tallygate.core.clock import Clock
+    from tallygate.core.money import Pricing
     from tallygate.providers.adapter import ProviderAdapter
     from tallygate.providers.http import Timeouts, UpstreamClient
 
@@ -59,6 +61,9 @@ class Target:
     deployment: UpstreamDeployment
     capabilities: frozenset[Capability]
     param_support: ParamSupport
+    pricing: Pricing
+    context_window: int | None
+    """The most tokens a request and its answer can have together."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +101,8 @@ class Runtime:
     """Routes that could not be set up, and why."""
     keys: Mapping[str, SnapshotKey]
     """By prefix."""
+    rules: Rules
+    """The rate limits and budgets."""
     loaded_at: datetime
     version: int | None = None
     sha256: str | None = None
@@ -228,6 +235,7 @@ def build_runtime(snapshot: Snapshot, keyring: crypto.Keyring, clock: Clock) -> 
         routes=routes,
         unavailable=unavailable,
         keys={key.prefix: key for key in config.keys},
+        rules=Rules(config.rate_limits, config.budgets),
         loaded_at=clock.now(),
         version=snapshot.version,
         sha256=snapshot.sha256,
@@ -298,6 +306,8 @@ def _target(deployment: Entry[DeploymentSpec], timeouts: Timeouts, parts: _Parts
         param_support=adapter.param_support.override(
             {name: Handling(how) for name, how in deployment.spec.param_support.items()}
         ),
+        pricing=deployment.spec.pricing.to_pricing(),
+        context_window=deployment.spec.context_window,
     )
 
 
@@ -317,8 +327,6 @@ def _secret(found: SnapshotCredential | None, keyring: crypto.Keyring, org: UUID
 def _warn_about_what_is_not_enforced(snapshot: Snapshot) -> None:
     config = snapshot.config
     for kind, count in (
-        ("rate limits", len(config.rate_limits)),
-        ("budgets", len(config.budgets)),
         ("policies", len(config.policies)),
         ("routes with a cache", sum(route.spec.cache.enabled for route in config.routes)),
     ):

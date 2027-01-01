@@ -59,3 +59,8 @@ Notable changes are listed here, in the style of [Keep a Changelog](https://keep
 - `POST /admin/v1/routes/{name}/resolve`, which shows the deployments a request for a route would try, in order, with their priorities and weights.
 - An `x-tallygate-timeout-ms` request header that makes the route's total timeout shorter for that request.
 - Fault-injection tests against real gateway and fake provider processes: fallback on 429, 5xx and timeouts, a breaker that opens and closes again when its provider is back, the retry budget, and no retry after a stream's first content.
+- Rate limits for requests, input tokens, output tokens and requests in progress, shared by all gateways through Redis. Answers have `x-ratelimit-*` headers, and a request over a limit gets `429` with `Retry-After`.
+- Budgets in US dollars for a day, week or month. The most a request could cost is reserved against every budget it falls under before it is sent, and the real cost is settled when it ends. A request that does not fit gets `402 budget_exceeded`.
+- `onStoreFailure`: while Redis is unavailable, a limit counts in the gateway process (`fail_open`) or refuses with `503 limits_unavailable` (`fail_closed`).
+- `GET /internal/v1/budget-state` on the control plane, with the settled totals of budgets, for gateways to start from if Redis loses its data. It is empty until usage is recorded.
+- A `TALLYGATE_DATAPLANE_LEASE_GRACE_SECONDS` setting: how long after a request's timeout its reservation comes back if its gateway died.

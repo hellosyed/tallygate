@@ -16,7 +16,7 @@ from tallygate.routing.attempts import Attempts, Guards, Policy, Timing, commits
 from tallygate.routing.health import Breaker, BreakerRules, BudgetRules, Outcome, RetryBudget
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 
     from pydantic import JsonValue
 
@@ -300,8 +300,14 @@ class Guarded:
     breakers: dict[str, Breaker]
     budget: RetryBudget
 
-    def attempts(self, targets: Iterable[str], chosen: Policy | None = None) -> Attempts[str]:
-        guards = Guards(breaker=self.breakers.__getitem__, budget=self.budget)
+    def attempts(
+        self,
+        targets: Iterable[str],
+        chosen: Policy | None = None,
+        *,
+        afford: Callable[[], Awaitable[bool]] | None = None,
+    ) -> Attempts[str]:
+        guards = Guards(breaker=self.breakers.__getitem__, budget=self.budget, afford=afford)
         return Attempts(
             list(targets),
             chosen or policy(),
@@ -570,3 +576,69 @@ async def test_a_caller_in_too_much_of_a_hurry_gets_a_timeout(total: float) -> N
     assert raised.value.error_class is ErrorClass.TIMEOUT
     assert run.tried == []
     assert state.breakers["a"].admit() is not None, "the probe was not taken"
+
+
+# What the request may cost
+
+
+@dataclass
+class Purse:
+    """Agrees to so many retries."""
+
+    retries: int
+    time: FakeTime | None = None
+    takes: float = 0.0
+    asked: int = 0
+
+    async def __call__(self) -> bool:
+        self.asked += 1
+        if self.time is not None:
+            self.time.now += self.takes
+        return self.asked <= self.retries
+
+
+async def test_each_retry_is_paid_for_once() -> None:
+    state, purse = guarded(), Purse(5)
+    run = script(LIMITED, BROKEN, "hello")
+    assert await state.attempts("abc", afford=purse).call(run) == "hello from c"
+    assert purse.asked == 2
+
+
+async def test_no_retry_that_cannot_be_paid_for() -> None:
+    state, purse = guarded(retries_per_second=0.1), Purse(0)
+    run = script(LIMITED, "never")
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("ab", afford=purse).call(run)
+    assert raised.value is LIMITED
+    assert run.targets == ["a"]
+    assert state.breakers["b"].admits()
+    assert state.budget.retry(), "the retry that never started was not spent"
+
+
+async def test_paying_can_take_the_rest_of_the_time() -> None:
+    state = guarded()
+    run = script(LIMITED, "never")
+    with pytest.raises(UpstreamError) as raised:
+        await state.attempts("ab", afford=Purse(1, state.time, takes=10)).call(run)
+    assert raised.value is LIMITED
+    assert run.targets == ["a"]
+
+
+async def test_a_probe_taken_during_the_wait_is_not_paid_for_again() -> None:
+    state, purse = guarded(), Purse(5)
+    time = state.time
+
+    async def sleep(seconds: float) -> None:
+        time.now += seconds
+        if state.breakers["a"].admits():
+            for _ in range(2):
+                admitted = state.breakers["a"].admit()
+                if admitted is not None:
+                    admitted.record(Outcome.FAILED)
+
+    timing = Timing(monotonic=lambda: time.now, sleep=sleep, draw=lambda: 1.0)
+    guards = Guards(breaker=state.breakers.__getitem__, budget=state.budget, afford=purse)
+    run = script(BROKEN, BROKEN, "hello")
+    attempts = Attempts(["a", "b"], policy(maxAttempts=4), name=str, timing=timing, guards=guards)
+    assert await attempts.call(run) == "hello from b"
+    assert purse.asked == 2

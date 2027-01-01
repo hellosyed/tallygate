@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import gc
 import re
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -24,21 +24,30 @@ from tallygate.core.errors import (
     error_reply,
 )
 from tallygate.core.ids import IdGenerator
+from tallygate.core.money import Money, Unpriced
 from tallygate.core.openai.base import to_json
 from tallygate.core.openai.chat import ChatCompletionRequest
 from tallygate.core.openai.embeddings import EmbeddingRequest
 from tallygate.core.openai.models import Model, ModelList
 from tallygate.dataplane.auth import check_route, may_use
+from tallygate.dataplane.metering import (
+    Attempted,
+    Bill,
+    Bound,
+    with_output_limit,
+)
 from tallygate.dataplane.parsing import parse_request
 from tallygate.dataplane.request_id import RequestIds
 from tallygate.dataplane.streaming import ChatStream, until_disconnect
+from tallygate.limits.estimate import estimate_chat, estimate_embedding, output_limit
+from tallygate.limits.limiter import Limiter, Need
 from tallygate.providers.offload import offload
 from tallygate.providers.param_support import apply_support
 from tallygate.routing.attempts import Attempts, Guards, Policy, Timing
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
-    from contextlib import AbstractAsyncContextManager
+    from contextlib import AbstractAsyncContextManager, AbstractContextManager
 
     from starlette.requests import Request
     from starlette.types import ASGIApp, Receive, Scope, Send
@@ -48,7 +57,10 @@ if TYPE_CHECKING:
     from tallygate.dataplane.auth import Authenticator, Use
     from tallygate.dataplane.runtime import Current, Runtime, Target
     from tallygate.dataplane.runtime import Route as ModelRoute
-    from tallygate.providers.adapter import Answer, Deployment, ProviderAdapter, StreamPart
+    from tallygate.limits.estimate import Estimate
+    from tallygate.limits.rules import Applying
+    from tallygate.providers.adapter import Answer, ProviderAdapter, StreamPart
+    from tallygate.providers.adapter import Deployment as UpstreamDeployment
     from tallygate.providers.http import Timeouts
 
 DROPPED_PARAMS = "x-tallygate-dropped-params"
@@ -62,12 +74,13 @@ _MAX_NAMES = 50
 class Dataplane:
     """Serves the OpenAI API for the routes in the current runtime."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  # The parts of a gateway, each passed by name.
         self,
         current: Current,
         authenticator: Authenticator,
         *,
         max_request_bytes: int,
+        limiter: Limiter | None = None,
         clock: Clock | None = None,
         lifespan: Callable[[], AbstractAsyncContextManager[None]] | None = None,
     ) -> None:
@@ -77,6 +90,7 @@ class Dataplane:
         self._auth = authenticator
         self._max_request_bytes = max_request_bytes
         self._ids = IdGenerator(clock)
+        self._limiter = limiter or Limiter(None, clock)
         self._background = lifespan
 
     def app(self) -> ASGIApp:
@@ -132,23 +146,46 @@ class Dataplane:
             )
             check_route(key, asked.model)
             route = runtime.route(asked.model)
+            policy = _policy(route, request)
             calls = self._calls(runtime, route, asked)
-            attempts = self._attempts(route, calls, lambda call: call.target, request)
+            applying = runtime.rules.of(key, asked.model)
+            bill = None
+            if applying:
+                estimate = await offload(lambda: estimate_chat(asked, body), size=len(body))
+                if applying.bounds_output:
+                    calls = [
+                        replace(call, request=with_output_limit(call.request, call.target))
+                        for call in calls
+                    ]
+                calls, bill = await self._bill(
+                    applying,
+                    calls,
+                    # As it is sent: a target may not take the limit that the caller set.
+                    lambda call: replace(estimate, output=output_limit(call.request)),
+                    policy,
+                )
+                stack.push_async_callback(bill.end)
+            attempts = self._attempts(route, policy, calls, bill)
             # Filled in for the target that answers, before anything is sent.
             headers: dict[str, str] = {}
 
-            def deployment(call: _Call, timeouts: Timeouts) -> Deployment:
+            def deployment(
+                call: _Call[ChatCompletionRequest], timeouts: Timeouts
+            ) -> UpstreamDeployment:
                 headers.clear()
                 headers.update(call.headers)
+                if bill is not None:
+                    headers.update(bill.headers)
                 return replace(call.target.deployment, timeouts=timeouts)
 
             if asked.stream:
 
                 def attempt(
-                    call: _Call, timeouts: Timeouts
+                    call: _Call[ChatCompletionRequest], timeouts: Timeouts
                 ) -> AbstractAsyncContextManager[AsyncIterator[StreamPart]]:
                     upstream = deployment(call, timeouts)
-                    return call.adapter.stream(call.request, upstream, size=len(body))
+                    parts = call.adapter.stream(call.request, upstream, size=len(body))
+                    return parts if bill is None else _billed(bill, call, parts)
 
                 @asynccontextmanager
                 async def answering() -> AsyncIterator[AsyncIterator[StreamPart]]:
@@ -158,9 +195,12 @@ class Dataplane:
                 # The stream keeps the runtime until it ends.
                 return _Holding(ChatStream(answering(), headers), stack.pop_all())
 
-            async def once(call: _Call, timeouts: Timeouts) -> Answer:
+            async def once(call: _Call[ChatCompletionRequest], timeouts: Timeouts) -> Answer:
                 upstream = deployment(call, timeouts)
-                return await call.adapter.chat(call.request, upstream, size=len(body))
+                with _attempt(bill, call) as attempted:
+                    answer = await call.adapter.chat(call.request, upstream, size=len(body))
+                    attempted.saw(answer)
+                return answer
 
             async with until_disconnect(request.receive):
                 answer = await attempts.call(once)
@@ -170,14 +210,14 @@ class Dataplane:
 
     def _calls(
         self, runtime: Runtime, route: ModelRoute, asked: ChatCompletionRequest
-    ) -> list[_Call]:
+    ) -> list[_Call[ChatCompletionRequest]]:
         """The request for each target, with that target's parameter support (ADR 0009).
 
         A target that refuses one of the parameters is left out, as one without the capability
         is. A target the caller did not choose must not turn a failure that the caller can
         retry into a refusal.
         """
-        calls: list[_Call] = []
+        calls: list[_Call[ChatCompletionRequest]] = []
         refusals: list[InvalidRequestError] = []
         for target in route.order("chat", self._timing.draw):
             try:
@@ -191,36 +231,97 @@ class Dataplane:
             raise refusals[0]
         return calls
 
+    async def _bill[Asked](
+        self,
+        applying: Applying,
+        calls: list[_Call[Asked]],
+        estimate: Callable[[_Call[Asked]], Estimate],
+        policy: Policy,
+    ) -> tuple[list[_Call[Asked]], Bill]:
+        """Admit a request that falls under limits (ADR 0010), and the calls it may make.
+
+        A target whose prices cannot tell what the request might cost is left out while a
+        budget that blocks applies.
+        """
+        bounded = [replace(call, bound=Bound.of(call.target, estimate(call))) for call in calls]
+        reasons = [
+            call.bound.cost.reason
+            for call in bounded
+            if call.bound is not None and isinstance(call.bound.cost, Unpriced)
+        ]
+        if reasons and applying.blocks_spending:
+            bounded = [
+                call
+                for call in bounded
+                if call.bound is not None and isinstance(call.bound.cost, Money)
+            ]
+            if not bounded:
+                raise InvalidRequestError(
+                    "A budget applies to this request, and what it might cost cannot be told: "
+                    f"{reasons[0]}."
+                )
+        bounds = [call.bound for call in bounded if call.bound is not None]
+        need = Need(
+            input_tokens=max(bound.input_tokens for bound in bounds),
+            output_tokens=max(bound.output_tokens for bound in bounds),
+            cost=max(
+                (bound.cost for bound in bounds if isinstance(bound.cost, Money)),
+                default=Money(0),
+            ),
+        )
+        grant = await self._limiter.admit(
+            str(self._ids.new()), applying, need, longest=policy.timeouts.total
+        )
+        return bounded, Bill(grant)
+
     async def _embeddings(self, request: Request) -> Response:
-        async with self._current.lease() as runtime:
+        async with AsyncExitStack() as stack:
+            runtime = await stack.enter_async_context(self._current.lease())
             key = self._caller(runtime, request, "embeddings")
             body = await self._body(request)
             asked = await offload(lambda: parse_request(EmbeddingRequest, body), size=len(body))
             check_route(key, asked.model)
             route = runtime.route(asked.model)
-            targets = route.order("embeddings", self._timing.draw)
-            attempts = self._attempts(route, targets, lambda target: target, request)
+            policy = _policy(route, request)
+            calls = [
+                _Call(target, self._current.adapter(runtime, target), asked, {})
+                for target in route.order("embeddings", self._timing.draw)
+            ]
+            applying = runtime.rules.of(key, asked.model)
+            bill = None
+            if applying:
+                estimate = await offload(lambda: estimate_embedding(body), size=len(body))
+                calls, bill = await self._bill(applying, calls, lambda _: estimate, policy)
+                stack.push_async_callback(bill.end)
+            attempts = self._attempts(route, policy, calls, bill)
 
-            async def once(target: Target, timeouts: Timeouts) -> Answer:
-                adapter = self._current.adapter(runtime, target)
-                deployment = replace(target.deployment, timeouts=timeouts)
-                return await adapter.embed(asked, deployment, size=len(body))
+            async def once(call: _Call[EmbeddingRequest], timeouts: Timeouts) -> Answer:
+                deployment = replace(call.target.deployment, timeouts=timeouts)
+                with _attempt(bill, call) as attempted:
+                    answer = await call.adapter.embed(call.request, deployment, size=len(body))
+                    attempted.saw(answer)
+                return answer
 
             async with until_disconnect(request.receive):
                 answer = await attempts.call(once)
-        return _json(answer.body)
+        response = _json(answer.body)
+        if bill is not None:
+            response.headers.update(bill.headers)
+        return response
 
-    def _attempts[T](
-        self, route: ModelRoute, targets: list[T], of: Callable[[T], Target], request: Request
-    ) -> Attempts[T]:
+    def _attempts[Asked](
+        self, route: ModelRoute, policy: Policy, calls: list[_Call[Asked]], bill: Bill | None
+    ) -> Attempts[_Call[Asked]]:
         health = self._current.health
         return Attempts(
-            targets,
-            _lowered(route.policy, request.headers.get(TIMEOUT_MS)),
-            name=lambda one: of(one).name,
+            calls,
+            policy,
+            name=lambda call: call.target.name,
             timing=self._timing,
             guards=Guards(
-                breaker=lambda one: health.breaker(of(one).id), budget=health.budget(route.id)
+                breaker=lambda call: health.breaker(call.target.id),
+                budget=health.budget(route.id),
+                afford=None if bill is None else bill.affords_another,
             ),
         )
 
@@ -255,13 +356,32 @@ class Dataplane:
 
 
 @dataclass(frozen=True, slots=True)
-class _Call:
-    """A chat request as one target gets it."""
+class _Call[Asked]:
+    """A request as one target gets it."""
 
     target: Target
     adapter: ProviderAdapter
-    request: ChatCompletionRequest
+    request: Asked
     headers: Mapping[str, str]
+    bound: Bound | None = None
+    """The most it can use there. Only for requests that fall under limits."""
+
+
+def _attempt[Asked](bill: Bill | None, call: _Call[Asked]) -> AbstractContextManager[Attempted]:
+    if bill is None or call.bound is None:
+        return nullcontext(Attempted())
+    return bill.attempt(call.bound)
+
+
+@asynccontextmanager
+async def _billed[Asked](
+    bill: Bill,
+    call: _Call[Asked],
+    opening: AbstractAsyncContextManager[AsyncIterator[StreamPart]],
+) -> AsyncIterator[AsyncIterator[StreamPart]]:
+    with _attempt(bill, call) as attempted:
+        async with opening as parts:
+            yield attempted.watching(parts)
 
 
 class _Holding:
@@ -276,11 +396,12 @@ class _Holding:
             await self._app(scope, receive, send)
 
 
-def _lowered(policy: Policy, asked: str | None) -> Policy:
+def _policy(route: ModelRoute, request: Request) -> Policy:
     """The route's policy, with the total timeout the request asks for if that is shorter.
 
     A longer one is not an error: callers do not see the route's, and get the route's.
     """
+    policy, asked = route.policy, request.headers.get(TIMEOUT_MS)
     if asked is None:
         return policy
     if not _MILLISECONDS.fullmatch(asked) or int(asked) == 0:

@@ -254,6 +254,9 @@ class ChatCompletionRequest(WireModel):
 class PromptTokensDetails(WireModel):
     cached_tokens: NonNegativeInt | None = None
     cache_write_tokens: NonNegativeInt | None = None
+    cache_write_long_tokens: NonNegativeInt | None = None
+    """Those of `cache_write_tokens` that are kept for longer, which costs more. OpenAI has no
+    such field: the gateway adds it to answers from Anthropic."""
     audio_tokens: NonNegativeInt | None = None
 
 
@@ -282,12 +285,14 @@ class CompletionUsage(WireModel):
         completion = self.completion_tokens_details or CompletionTokensDetails()
         cached = prompt.cached_tokens or 0
         written = prompt.cache_write_tokens or 0
+        kept = min(written, prompt.cache_write_long_tokens or 0)
         audio_in = prompt.audio_tokens or 0
         audio_out = completion.audio_tokens or 0
         return TokenCounts(
             uncached_input=max(0, self.prompt_tokens - cached - written - audio_in),
             cached_input=cached,
-            cache_write=written,
+            cache_write=written - kept,
+            cache_write_long=kept,
             audio_input=audio_in,
             output=max(0, self.completion_tokens - audio_out),
             audio_output=audio_out,

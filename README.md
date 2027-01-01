@@ -2,7 +2,7 @@
 
 A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platform team runs shared infrastructure: config in git, hard budgets per team, and nothing slow on the request path.
 
-> **Status: early development.** The design, the tooling, the core types and the [config format](docs/reference/config-documents.md) are in place. A first version of the gateway [runs on your machine](docs/guides/gateway.md). It checks keys, retries and falls back, but has no limits or budgets yet, so it is not ready for real traffic.
+> **Status: early development.** The design, the tooling, the core types and the [config format](docs/reference/config-documents.md) are in place. A first version of the gateway [runs on your machine](docs/guides/gateway.md). It enforces rate limits and budgets, but does not record usage yet, so it is not ready for real traffic.
 
 ## What works today
 
@@ -12,12 +12,12 @@ A self-hosted, OpenAI-compatible gateway for LLM traffic, built the way a platfo
 - Parameters that a model refuses, such as `temperature` on current Claude models, are dropped, and a response header names them. [Each deployment can change that](docs/guides/gateway.md).
 - Routes with several deployments, by priority or by weight, with retries and fallbacks when a provider is rate limited, overloaded, slow or down, circuit breakers that skip a deployment that keeps failing, and a retry budget. A request can shorten its own timeout, and the admin API shows the order a route tries its deployments in. [How they work](docs/guides/gateway.md#retries-and-fallbacks).
 - An [admin API](docs/guides/admin-api.md) for teams, projects, gateway keys, credentials, providers, deployments and routes, with roles and an audit log, or the same config from a directory of files.
+- Rate limits and USD budgets per key, project, team, route and organisation. The most a request could cost is reserved before it is sent, so concurrent requests cannot overspend. Each limit can choose to keep going or to refuse while Redis is down. [How they work](docs/guides/gateway.md#rate-limits-and-budgets).
 - Gateway keys with scopes, allowed routes, expiry and address allowlists. A revoked key stops working within about two seconds with Redis, and at the next poll without it.
 - Config reaches gateways as signed snapshots. A gateway keeps serving from its last one while the control plane or its database is down, also after a restart.
 
 ## What it will do
 
-- Enforce rate limits and USD budgets per key, project, team and organisation, before the money is spent.
 - Record the cost of every request, so platform and finance teams see the same numbers.
 
 ## How it is designed

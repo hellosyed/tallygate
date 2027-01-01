@@ -15,6 +15,7 @@ from tallygate.providers.anthropic.response import (
     has_thinking,
     openai_usage,
     refusal,
+    service_tier,
 )
 from tallygate.providers.anthropic.wire import (
     EVENT,
@@ -167,13 +168,16 @@ class AnthropicStreamReader:
         if echo:
             delta[ECHO] = echo
         last = self._part(delta, finish=finish_reason(self._end.stop_reason))
-        usage = openai_usage(Usage.model_validate(self._usage))
+        reported = Usage.model_validate(self._usage)
+        usage = openai_usage(reported)
         data = last.data
         if self._show_usage:
             head, _ = self._frame()
             shown = usage.model_dump(exclude_unset=True)
             data += head + b'],"usage":' + to_json(shown) + b"}\n\n"
-        return StreamPart(data=data, has_content=True, usage=usage)
+        return StreamPart(
+            data=data, has_content=True, usage=usage, service_tier=service_tier(reported)
+        )
 
     def _echo(self) -> list[JsonValue]:
         """The whole content, if it has thinking that the caller should send back."""

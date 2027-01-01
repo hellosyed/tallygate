@@ -37,7 +37,7 @@ test *args:
 test-integration *args:
     uv run pytest -m integration {{ args }}
 
-# Run the OpenAI SDK against real `tallygate` processes. Needs no Docker.
+# Run the OpenAI SDK against real `tallygate` processes, with Redis in a container.
 e2e *args:
     uv run pytest -m e2e {{ args }}
 

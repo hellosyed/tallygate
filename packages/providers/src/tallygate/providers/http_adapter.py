@@ -155,6 +155,7 @@ class HttpAdapter(ProviderAdapter):
             data: list[bytes] = []
             has_content = False
             usage = None
+            service_tier = None
             problem = None
             try:
                 for event in events:
@@ -166,7 +167,8 @@ class HttpAdapter(ProviderAdapter):
                     if part is not None:
                         data.append(part.data)
                         has_content = has_content or part.has_content
-                        usage = part.usage or usage
+                        if part.usage is not None:
+                            usage, service_tier = part.usage, part.service_tier
                     if reader.is_done:
                         break
             except (ProviderFailedError, ValidationError) as error:
@@ -175,7 +177,12 @@ class HttpAdapter(ProviderAdapter):
                 problem = error
             if data:
                 # Together, because every write to the client costs more than the reading.
-                yield StreamPart(data=b"".join(data), has_content=has_content, usage=usage)
+                yield StreamPart(
+                    data=b"".join(data),
+                    has_content=has_content,
+                    usage=usage,
+                    service_tier=service_tier,
+                )
             if problem is not None:
                 raise problem
             if reader.is_done:
@@ -202,7 +209,7 @@ class HttpAdapter(ProviderAdapter):
         if response.status != 200:  # noqa: PLR2004
             detail = error_detail(await response.read(_MAX_ERROR_BYTES))
             retry_after = _retry_after(response.headers.get("retry-after", ""))
-            raise self._failure(response.status, detail, retry_after)
+            raise self._failure(response.status, detail, retry_after, may_be_billed=False)
         received = response.headers.get("content-type", "").partition(";")[0].strip().lower()
         if received != content_type:
             logger.warning("provider %s sent %r", self._endpoint.name, received)
@@ -219,7 +226,8 @@ class HttpAdapter(ProviderAdapter):
 
     def _explained(self, problem: ProviderFailedError | ValidationError) -> UpstreamError:
         if isinstance(problem, ProviderFailedError):
-            return self._failure(problem.status, problem.detail, None)
+            # It had begun to answer, and may charge for that.
+            return self._failure(problem.status, problem.detail, None, may_be_billed=True)
         details = problem.errors(include_input=False, include_url=False)[:3]
         # Only where, never what: the answer must not end up in a log.
         places = [".".join(map(str, item["loc"])) for item in details]
@@ -229,18 +237,29 @@ class HttpAdapter(ProviderAdapter):
         )
 
     def _failure(
-        self, status: int, detail: Mapping[str, JsonValue], retry_after: timedelta | None
+        self,
+        status: int,
+        detail: Mapping[str, JsonValue],
+        retry_after: timedelta | None,
+        *,
+        may_be_billed: bool,
     ) -> UpstreamError:
         error_class = self.classify_error(status, detail)
         logger.warning("provider %s answered %d (%s)", self._endpoint.name, status, error_class)
         if error_class in _MESSAGES:
-            return UpstreamError(error_class, _MESSAGES[error_class], retry_after=retry_after)
+            return UpstreamError(
+                error_class,
+                _MESSAGES[error_class],
+                retry_after=retry_after,
+                may_be_billed=may_be_billed,
+            )
         # The caller's own mistake, so the provider's explanation is for them.
         message, param = detail.get("message"), detail.get("param")
         return UpstreamError(
             error_class,
             message if isinstance(message, str) else "The provider refused the request.",
             param=param if isinstance(param, str) else None,
+            may_be_billed=may_be_billed,
         )
 
 

@@ -168,6 +168,7 @@ async def test_what_came_before_an_error_is_delivered() -> None:
     with pytest.raises(UpstreamError) as caught:
         await streamed(adapter(OpenAIAdapter, client), chat_request(), result)
     assert caught.value.error_class is ErrorClass.SERVER_ERROR
+    assert caught.value.may_be_billed
     assert "secret" not in caught.value.message
     assert len(result.chunks) == 1
 
@@ -253,6 +254,7 @@ async def test_errors(status: int, code: str | None, expected: ErrorClass) -> No
     assert (error.message == "because") is is_callers
     assert error.param == ("tools" if is_callers else None)
     assert error.retry_after == (None if is_callers else timedelta(seconds=7))
+    assert not error.may_be_billed
 
 
 def test_nothing_secret_is_in_the_representation() -> None:
@@ -276,6 +278,38 @@ async def test_embeddings_are_passed_on_byte_for_byte() -> None:
     answer = await adapter(OpenAIAdapter, client).embed(request, DEPLOYMENT, size=0)
     assert answer.body == b'{"object" : "list"}'
     assert client.last_body == {"model": "upstream-model", "input": "x"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "tokens"),
+    [
+        (b'{"data":[{"embedding":[0.1]}],"usage":{"prompt_tokens":7,"total_tokens":7}}', 7),
+        (b'{"usage": {"prompt_tokens": 7, "total_tokens": 7}, "data": [{}]}', 7),
+        (b'{"usage":{"prompt_tokens":7,"total_tokens":7,"prompt_tokens_details":{"x":1}}}', 7),
+        (b'{"data":[],"usage":null}', None),
+        (b'{"data":[],"usage":{"prompt_tokens":"7"}}', None),
+        (b'{"data":[],"usage":{"prompt_tok', None),
+        (b'{"data":[{"embedding":[0.1]}]}', None),
+        (b"", None),
+    ],
+)
+async def test_the_usage_of_embeddings(answer: bytes, tokens: int | None) -> None:
+    request = EmbeddingRequest.model_validate({"model": "alias", "input": "x"})
+    openai = adapter(OpenAIAdapter, CannedClient(answer))
+    usage = (await openai.embed(request, DEPLOYMENT, size=0)).usage
+    assert (usage and usage.prompt_tokens) == tokens
+
+
+@pytest.mark.parametrize("show_usage", [False, True])
+async def test_the_service_tier_comes_with_the_usage(show_usage: bool) -> None:
+    parts = compact(
+        chunk({"content": "hi"}, service_tier="flex"),
+        chunk(usage=USAGE, service_tier="flex"),
+    )
+    options: dict[str, JsonValue] = {"stream_options": SHOW_USAGE} if show_usage else {}
+    client = CannedClient.events(parts + DONE)
+    answer = await streamed(adapter(OpenAIAdapter, client), chat_request(**options))
+    assert [part.service_tier for part in answer.parts if part.usage] == ["flex"]
 
 
 async def test_the_models_of_an_account() -> None:

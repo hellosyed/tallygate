@@ -159,18 +159,26 @@ def _translated(host: str | None) -> Iterator[None]:
     except ForbiddenAddressError as error:
         logger.warning("refused to connect to %s: %s", host, error)
         raise UpstreamError(
-            ErrorClass.SERVER_ERROR, "The gateway may not connect to the provider's address."
+            ErrorClass.SERVER_ERROR,
+            "The gateway may not connect to the provider's address.",
+            may_be_billed=False,
         ) from error
     except httpcore2.PoolTimeout as error:
         raise UpstreamError(
-            ErrorClass.OVERLOADED, "Too many requests to the provider are in progress."
+            ErrorClass.OVERLOADED,
+            "Too many requests to the provider are in progress.",
+            may_be_billed=False,
         ) from error
     except httpcore2.TimeoutException as error:
         raise UpstreamError(
-            ErrorClass.TIMEOUT, "The provider could not be reached in time."
+            ErrorClass.TIMEOUT,
+            "The provider could not be reached in time.",
+            may_be_billed=not isinstance(error, httpcore2.ConnectTimeout),
         ) from error
     except (httpcore2.NetworkError, httpcore2.ProtocolError) as error:
         logger.warning("connection to %s failed: %s: %s", host, type(error).__name__, error)
         raise UpstreamError(
-            ErrorClass.SERVER_ERROR, "The connection to the provider failed."
+            ErrorClass.SERVER_ERROR,
+            "The connection to the provider failed.",
+            may_be_billed=not isinstance(error, httpcore2.ConnectError),
         ) from error

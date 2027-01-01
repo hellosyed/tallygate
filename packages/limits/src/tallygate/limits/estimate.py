@@ -83,6 +83,13 @@ def estimate_embedding(body: bytes) -> Estimate:
     return Estimate(input=estimate_text(body))
 
 
+def output_limit(request: ChatCompletionRequest) -> int | None:
+    """The most tokens that the request lets each answer have."""
+    limits = [limit for limit in (request.max_completion_tokens, request.max_tokens) if limit]
+    # Servers differ in which of the two they follow.
+    return max(limits, default=None)
+
+
 def estimate_chat(request: ChatCompletionRequest, body: bytes) -> Estimate:
     """`body` is what `request` was read from. Takes time in proportion to its size."""
     tokens = estimate_text(body)
@@ -101,12 +108,10 @@ def estimate_chat(request: ChatCompletionRequest, body: bytes) -> Estimate:
     extra = request.__pydantic_extra__
     modalities, tier = extra.get("modalities"), extra.get("service_tier")
     speaks = isinstance(modalities, list) and "audio" in modalities
-    limits = [limit for limit in (request.max_completion_tokens, request.max_tokens) if limit]
     return Estimate(
         input=tokens,
         is_whole=is_whole,
-        # Servers differ in which of the two they follow.
-        output=max(limits, default=None),
+        output=output_limit(request),
         answers=request.n or 1,
         uses=Uses(
             # What the model said earlier in the conversation is sent back as audio, too.

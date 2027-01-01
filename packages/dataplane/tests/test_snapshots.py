@@ -225,14 +225,10 @@ def test_a_credential_that_cannot_be_decrypted(keyring: crypto.Keyring) -> None:
 def test_what_is_not_enforced_yet_is_logged(
     keyring: crypto.Keyring, caplog: pytest.LogCaptureFixture
 ) -> None:
-    budget = {
-        "id": str(ids()),
-        "name": "all",
-        "spec": {"scope": {"org": True}, "period": "month", "limitUsd": "10"},
-    }
+    routes = {"chat": {"targets": [{"deployment": "small"}], "cache": {"enabled": True}}}
     caplog.set_level(logging.WARNING)
-    build_runtime(Snapshot.of(config(keyring, extra={"budgets": [budget]}), 1), keyring, CLOCK)
-    assert "1 budgets are in the config but not applied yet" in caplog.text
+    build_runtime(Snapshot.of(config(keyring, routes=routes), 1), keyring, CLOCK)
+    assert "1 routes with a cache are in the config but not applied yet" in caplog.text
 
 
 # Swapping

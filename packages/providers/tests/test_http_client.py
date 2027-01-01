@@ -170,6 +170,7 @@ async def test_a_private_address_is_refused(
         with caplog.at_level(logging.WARNING), pytest.raises(UpstreamError) as caught:
             await fetch(http, chat(url))
     assert caught.value.error_class is ErrorClass.SERVER_ERROR
+    assert not caught.value.may_be_billed
     assert "127.0.0.1" not in caught.value.message
     assert "127.0.0.1" in caplog.text
     assert provider.stats.requests == 0
@@ -278,6 +279,7 @@ async def test_connect_timeout_covers_the_name_lookup() -> None:
     await http.aclose()
     assert error.error_class is ErrorClass.TIMEOUT
     assert "reached" in error.message
+    assert not error.may_be_billed
 
 
 async def test_a_name_that_dns_cannot_hold_is_a_connection_error(
@@ -289,6 +291,7 @@ async def test_a_name_that_dns_cannot_hold_is_a_connection_error(
     await http.aclose()
     assert error.message == "The connection to the provider failed."
     assert "cannot look up api..provider.test" in caplog.text
+    assert not error.may_be_billed
 
 
 async def test_connect_timeout_when_every_connection_is_in_use(
@@ -300,6 +303,7 @@ async def test_connect_timeout_when_every_connection_is_in_use(
         error = await failure(http, chat(url), quick)
     await http.aclose()
     assert error.error_class is ErrorClass.OVERLOADED
+    assert not error.may_be_billed
 
 
 async def test_first_byte_timeout(provider: FakeProvider, url: str) -> None:
@@ -308,6 +312,7 @@ async def test_first_byte_timeout(provider: FakeProvider, url: str) -> None:
         error = await failure(http, chat(url, "latency=30s"), quick)
     assert error.error_class is ErrorClass.TIMEOUT
     assert "did not answer" in error.message
+    assert error.may_be_billed
     eventually(lambda: provider.stats.cancelled == 1)
 
 
@@ -329,6 +334,7 @@ async def test_idle_timeout(provider: FakeProvider, url: str) -> None:
         error = await failure(http, chat(url, "stall_after=2", stream=True), quick)
     assert error.error_class is ErrorClass.TIMEOUT
     assert "stopped answering" in error.message
+    assert error.may_be_billed
     eventually(lambda: provider.stats.cancelled == 1)
 
 
@@ -364,12 +370,14 @@ async def test_nothing_listens() -> None:
     async with client() as http:
         error = await failure(http, UpstreamRequest(method="GET", url=f"http://127.0.0.1:{port}"))
     assert error.error_class is ErrorClass.SERVER_ERROR
+    assert not error.may_be_billed
 
 
 async def test_a_connection_that_breaks_during_the_body(provider: FakeProvider, url: str) -> None:
     async with client() as http:
         error = await failure(http, chat(url, "drop_after=2", stream=True))
     assert error.error_class is ErrorClass.SERVER_ERROR
+    assert error.may_be_billed
 
 
 async def test_a_compressed_response_is_refused() -> None:

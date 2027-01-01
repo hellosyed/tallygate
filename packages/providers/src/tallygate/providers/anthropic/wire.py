@@ -15,14 +15,21 @@ class OutputDetails(WireModel):
     thinking_tokens: NonNegativeInt | None = None
 
 
+class CacheCreation(WireModel):
+    ephemeral_1h_input_tokens: NonNegativeInt | None = None
+
+
 class Usage(WireModel):
     """Unlike OpenAI's, the parts of the prompt do not overlap: the whole is their sum."""
 
     input_tokens: NonNegativeInt | None = None
     cache_creation_input_tokens: NonNegativeInt | None = None
+    cache_creation: CacheCreation | None = None
+    """What of that is kept for an hour instead of five minutes."""
     cache_read_input_tokens: NonNegativeInt | None = None
     output_tokens: NonNegativeInt | None = None
     output_tokens_details: OutputDetails | None = None
+    service_tier: str | None = None
 
 
 class TextBlock(WireModel):
