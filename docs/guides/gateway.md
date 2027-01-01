@@ -3,7 +3,7 @@
 The gateway takes requests in the OpenAI format and sends them to a provider. This guide runs it on your machine against the [fake provider](fake-provider.md), so it needs no account and costs nothing.
 
 !!! warning "Not ready for real traffic"
-    The gateway checks keys, retries, falls back and skips failing deployments, but limits and budgets are not built yet.
+    The gateway enforces limits and budgets, but it does not record usage yet. What a budget has spent is known only to Redis: if Redis loses its data, every budget starts again from zero.
 
 ```bash
 just dev
@@ -35,7 +35,7 @@ uv run tallygate dataplane
 - With `TALLYGATE_DATAPLANE_REDIS_URL`, and `TALLYGATE_CONTROLPLANE_REDIS_URL` on the control plane, it also asks as soon as something changes. A revoked key then stops working within about two seconds. Without Redis, or while Redis is down, it stops working at the next poll: within 10 seconds by default. Redis carries no config, only the news that there is some, so it needs no secrets of its own.
 - It keeps the last good snapshot in `TALLYGATE_DATAPLANE_SNAPSHOT_FILE`, and starts from it while the control plane is down. In Kubernetes, an `emptyDir` volume keeps the file across restarts of the container, which is enough to ride out a control plane outage; a new pod still needs the control plane once. A persistent volume keeps it for new pods too, at the cost of a volume per gateway. `/readyz` answers `200` once it has a snapshot from either place.
 - A route's target that cannot be set up, for example because its provider type is not installed, is left out, and the log says why. A route with no target left answers `503 route_unavailable`. The other routes work.
-- Rate limits, budgets, policies and caches come with the snapshot, but are not applied yet. The log says so when they are loaded.
+- Policies and caches come with the snapshot, but are not applied yet. The log says so when they are loaded.
 - Every request needs a gateway key from the admin API, as `Authorization: Bearer tg-live-...`, which is what the OpenAI SDKs send for their API key. To check keys, the gateway needs the control plane's pepper, in `TALLYGATE_PEPPER` or `TALLYGATE_DATAPLANE_PEPPER_FILE`.
 - A key works only for its scopes (`chat`, `embeddings`, `models:read`), for its allowed routes if it has any, until it expires, and from the addresses in its allowlist if it has one. `/v1/models` lists only the routes the key may use.
 - Behind a proxy, set `TALLYGATE_DATAPLANE_TRUSTED_PROXIES` to the proxies' networks, separated by commas. Only then is `X-Forwarded-For` read to find the client's address, as the [admin API](admin-api.md) does. A key without an allowlist does not need it.
@@ -53,7 +53,9 @@ uv run tallygate dataplane
 
 Errors have OpenAI's shape, so the SDKs raise their usual exceptions. When a request is wrong, `param` says where, such as `messages[0].content`. An error never repeats what the request said.
 
-Requests have limits, because one that takes long to read holds up all the others:
+A request over a [rate limit or a budget](#rate-limits-and-budgets) gets `429` or `402`.
+
+Requests have limits of their own, because one that takes long to read holds up all the others:
 
 | Limit | Value | Error |
 | --- | --- | --- |
@@ -199,3 +201,69 @@ Each gateway process keeps a circuit breaker for every deployment and a retry bu
 - **The retry budget** lets a route's retries and fallbacks be at most 20 percent of its requests over the last 10 seconds, plus 10 a second that are always allowed. Past that, the caller gets the failure without another attempt, so an outage cannot multiply the load on the providers that are left.
 
 The numbers are [settings](../reference/settings.md): `TALLYGATE_DATAPLANE_BREAKER_FAILURES`, `..._BREAKER_FAILURE_RATE`, `..._BREAKER_MIN_ATTEMPTS`, `..._BREAKER_OPEN_SECONDS`, `..._RETRY_BUDGET_PERCENT` and `..._RETRY_BUDGET_PER_SECOND`.
+
+## Rate limits and budgets
+
+Both apply to a scope: a key, a project, a team, a route or the whole organisation. A request has to fit under every one it falls under ([ADR 0010](../adr/0010-budget-reservations.md)):
+
+```yaml
+kind: RateLimit
+metadata: {name: search-burst}
+spec:
+  scope: {team: search}
+  requestsPerMinute: 600
+  inputTokensPerMinute: 2000000
+  outputTokensPerMinute: 200000
+  maxConcurrent: 50
+---
+kind: Budget
+metadata: {name: search-monthly}
+spec:
+  scope: {team: search}
+  period: month
+  timezone: Europe/Oslo
+  limitUsd: 2500
+  action: block
+```
+
+Set `TALLYGATE_DATAPLANE_REDIS_URL`, so that all gateways count together. [Without Redis](#without-redis) each process counts by itself.
+
+| Over | Status and code | What to do |
+| --- | --- | --- |
+| a rate limit | `429 rate_limit_exceeded`, with `Retry-After` | Wait. The OpenAI SDKs do so by themselves |
+| a budget | `402 budget_exceeded`. The message names the budget and when it starts again | Lower `max_tokens`, or wait for the next period. The SDKs do not retry it |
+
+A limit on a key also counts the keys that were rotated from it.
+
+### Rate limits
+
+- **They refill all the time**, not once a minute. With `requestsPerMinute: 60`, a caller that has been quiet can send 60 requests at once, and then one each second.
+- **Tokens are estimated first and corrected later.** Before the call, the gateway counts a token for every two bytes of the request, or for every byte that is not ASCII, and the longest answer it allows. An image counts as 5,000. Once the answer is complete, it gives back what was not used.
+- **`maxConcurrent`** counts a stream until it ends.
+- **Answers say what is left**, and so does a `429`. If several limits apply, these are of the one with the least left:
+
+| Header | For |
+| --- | --- |
+| `x-ratelimit-limit-requests`, `-input-tokens`, `-output-tokens` | The limit for a minute |
+| `x-ratelimit-remaining-requests`, ... | What is left of it |
+| `x-ratelimit-reset-requests`, ... | How long until all of it is back, such as `1.5s` |
+
+### Budgets
+
+- **The most a request could cost is reserved before it is sent**, and its real cost is counted when it ends. So requests that arrive together cannot spend more than the limit, but near the limit a request can be refused that would have fitted.
+- **Callers should set `max_tokens`** or `max_completion_tokens`. Without one, the gateway reserves the deployment's `maxOutputTokens` and sends it to the provider as the limit. If that much output costs more than the whole budget, every such request is refused.
+- **An answer that is not finished costs the most it could**, if the provider does not say what it used: when a caller leaves in the middle, a provider stops answering, or an attempt times out. A provider that answers with an error status costs nothing.
+- **A retry after an attempt that may have cost something** is reserved as well. If the budget has no room for it, the caller gets the failure.
+- **A deployment whose prices cannot tell what a request might cost**, such as one with a long prompt and no price for those, is skipped while a budget that blocks applies. If there is no other, the caller gets a `400`.
+- **`action: alert`** counts but never refuses. Alerts are not sent yet.
+- **A period** starts at midnight in the budget's `timezone`, for weeks on a Monday. A request counts in the period in which it started.
+- **If a gateway dies**, what its requests had reserved comes back after the route's `totalMs` and another minute, or `TALLYGATE_DATAPLANE_LEASE_GRACE_SECONDS`.
+
+### Without Redis
+
+`onStoreFailure` on a rate limit or budget says what happens while Redis is down, slow or not configured ([ADR 0012](../adr/0012-without-redis.md)):
+
+- `fail_open`, the default, counts in the gateway process. With several gateways, each allows the whole limit. A budget goes on from what the process last saw in Redis. What is spent during the outage is missing from the budget afterwards.
+- `fail_closed` refuses the requests under that limit with `503 limits_unavailable`. Others are not affected.
+
+Use one Redis server, with a replica if you like. Redis Cluster is not supported. Give it enough memory and `maxmemory-policy noeviction`: a counter that is evicted starts again.

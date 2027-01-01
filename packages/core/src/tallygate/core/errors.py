@@ -176,9 +176,13 @@ class UpstreamError(GatewayError):
         *,
         param: str | None = None,
         retry_after: timedelta | None = None,
+        may_be_billed: bool = True,
     ) -> None:
         super().__init__(message, param=param, retry_after=retry_after)
         self.error_class = error_class
+        self.may_be_billed = may_be_billed
+        """False only if the provider was never reached or answered with an error status
+        (ADR 0010)."""
         self.status, self.error_type, self.code = _UPSTREAM[error_class]
 
 

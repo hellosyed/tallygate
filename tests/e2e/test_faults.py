@@ -123,7 +123,7 @@ class Comeback:
     def __init__(self) -> None:
         self.url = f"http://127.0.0.1:{free_port()}"
 
-    def running(self) -> AbstractContextManager[None]:
+    def running(self) -> AbstractContextManager[object]:
         port = self.url.rsplit(":", 1)[1]
         return tallygate("fake-provider", "--port", port, ready=f"{self.url}/v1/models")
 

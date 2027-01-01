@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -10,6 +11,7 @@ import pytest
 from tallygate.core.errors import ErrorClass, InvalidRequestError, UpstreamError
 from tallygate.core.openai.chat import ChatCompletion
 from tallygate.providers.anthropic.adapter import AnthropicAdapter
+from tallygate.providers.anthropic.response import decode_message
 from tallygate.providers.param_support import Handling, apply_support
 from tallygate.providers.registry import adapter_type
 from tallygate.testing.golden import canonical
@@ -301,6 +303,28 @@ async def test_an_answer() -> None:
     assert completion.usage is not None
     counts = completion.usage.token_counts()
     assert (counts.uncached_input, counts.cached_input, counts.cache_write) == (3, 100, 10)
+
+
+async def test_cache_writes_that_are_kept_for_an_hour() -> None:
+    usage: JsonValue = {
+        "input_tokens": 3,
+        "cache_creation_input_tokens": 10,
+        "cache_creation": {"ephemeral_5m_input_tokens": 4, "ephemeral_1h_input_tokens": 6},
+        "output_tokens": 20,
+    }
+    completion = await answer(message(text("Hello"), usage=usage))
+    assert completion.usage is not None
+    counts = completion.usage.token_counts()
+    assert (counts.uncached_input, counts.cache_write, counts.cache_write_long) == (3, 4, 6)
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"), [(None, None), ("standard", None), ("priority", "priority")]
+)
+def test_the_service_tier(reported: str | None, expected: str | None) -> None:
+    usage: JsonValue = {"input_tokens": 3, "output_tokens": 20, "service_tier": reported}
+    body = json.dumps(message(text("Hello"), usage=usage)).encode()
+    assert decode_message(body, 0).service_tier == expected
 
 
 @pytest.mark.parametrize(

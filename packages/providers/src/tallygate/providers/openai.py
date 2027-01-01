@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from json import JSONDecoder
 from typing import TYPE_CHECKING, ClassVar, override
 
 from tallygate.core.errors import ErrorClass
@@ -12,6 +13,7 @@ from tallygate.core.openai.chat import (
     ChatCompletionChunk,
     StreamOptions,
 )
+from tallygate.core.openai.embeddings import EmbeddingUsage
 from tallygate.core.openai.models import ModelList
 from tallygate.providers.adapter import Answer, StreamPart
 from tallygate.providers.http_adapter import (
@@ -34,6 +36,8 @@ if TYPE_CHECKING:
     from tallygate.providers.http import Timeouts
     from tallygate.providers.sse import ServerSentEvent
 
+_JSON = JSONDecoder()
+_MAX_USAGE_BYTES = 2000
 _CODES = {
     "context_length_exceeded": ErrorClass.CONTEXT_LENGTH,
     "content_filter": ErrorClass.CONTENT_FILTERED,
@@ -53,7 +57,8 @@ class OpenAIAdapter(HttpAdapter):
         body = await offload(
             lambda: to_json(request.model_copy(update={"model": deployment.model})), size=size
         )
-        return Answer(body=await self._send("POST", "/embeddings", deployment.timeouts, body))
+        answer = await self._send("POST", "/embeddings", deployment.timeouts, body)
+        return Answer(body=answer, usage=embedding_usage(answer))
 
     @override
     async def list_models(self, timeouts: Timeouts) -> list[str]:
@@ -103,7 +108,8 @@ class OpenAIAdapter(HttpAdapter):
 
     @override
     def _decode(self, body: bytes) -> Answer:
-        return Answer(body=body, usage=ChatCompletion.model_validate_json(body).usage)
+        answer = ChatCompletion.model_validate_json(body)
+        return Answer(body=body, usage=answer.usage, service_tier=answer.service_tier)
 
     @override
     def _reader(self, request: ChatCompletionRequest) -> OpenAIStreamReader:
@@ -131,10 +137,15 @@ class OpenAIStreamReader:
         chunk, data = self._chunk(event.data)
         if chunk.usage is not None and not chunk.choices and not self._show_usage:
             # The gateway asked for this one, not the caller.
-            return StreamPart(data=b"", usage=chunk.usage)
+            return StreamPart(data=b"", usage=chunk.usage, service_tier=chunk.service_tier)
         shows = has_content(chunk)
         self._may_skip = self._may_skip or shows
-        return StreamPart(data=encode(data), has_content=shows, usage=chunk.usage)
+        return StreamPart(
+            data=encode(data),
+            has_content=shows,
+            usage=chunk.usage,
+            service_tier=chunk.service_tier,
+        )
 
     def _is_ordinary(self, data: bytes) -> bool:
         """Whether this chunk has only content, so that it can be passed on without reading it.
@@ -169,6 +180,19 @@ def has_content(chunk: ChatCompletionChunk) -> bool:
         choice.finish_reason or any(value for name, value in choice.delta if name != "role")
         for choice in chunk.choices
     )
+
+
+def embedding_usage(answer: bytes) -> EmbeddingUsage | None:
+    """The usage report, found without reading the vectors, which can be megabytes.
+
+    Nothing else in such an answer has this name in quotes: the vectors are numbers or base64.
+    """
+    start = answer.find(b"{", answer.rfind(b'"usage"'))
+    try:
+        report, _ = _JSON.raw_decode(answer[start : start + _MAX_USAGE_BYTES].decode())
+        return EmbeddingUsage.model_validate(report)
+    except ValueError:
+        return None
 
 
 def wants_usage(request: ChatCompletionRequest) -> bool:

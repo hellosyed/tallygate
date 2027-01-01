@@ -33,6 +33,8 @@ type Json = dict[str, JsonValue]
 
 class OpenAICompatibleAdapter(OpenAIAdapter):
     default_base_url: ClassVar[str | None] = None
+    output_limit_params: ClassVar[tuple[str, ...]] = ("max_tokens", "max_completion_tokens")
+    """Older servers know only the first."""
 
     @override
     def _message(self, message: Message) -> Message:

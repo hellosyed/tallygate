@@ -35,9 +35,9 @@ INTRO = """\
 Everything an operator configures can be written as a YAML document and kept in git. This page \
 lists every kind of document and every field.
 
-!!! note "Mostly not used yet"
-    The [gateway](../guides/gateway.md) reads providers, credentials, deployments and routes from \
-a file. Nothing uses the other kinds yet, and the formats can still change before `v0.1.0`.
+!!! note "Not all of it is used yet"
+    Policies, response caches and alert sinks are read but not applied yet, and the formats can \
+still change before `v0.1.0`.
 
 Each document has four parts:
 

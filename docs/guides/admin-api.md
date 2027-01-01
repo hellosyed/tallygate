@@ -185,7 +185,7 @@ A rate limit or budget applies to a scope, written as in config documents: `{"or
 
 Team admins manage the limits and budgets of their team, its projects and their keys; a team's `billing` role reads its budgets. Those on the organisation or on a route are for organisation admins. A team, project or route that a limit, budget or policy applies to cannot be deleted until that is removed.
 
-A limit or budget on a key is meant to apply to the keys rotated from it too, so that rotating a key does not lift its limits. The gateway will apply this when it loads keys from the control plane.
+A limit or budget on a key applies to the keys rotated from it too, so that rotating a key does not lift its limits. [How limits and budgets work](gateway.md#rate-limits-and-budgets).
 
 ## Config from files
 

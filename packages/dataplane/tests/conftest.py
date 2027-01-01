@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from tallygate.config.snapshot import Snapshot
     from tallygate.dataplane.runtime import Runtime
+    from tallygate.limits.limiter import Limiter
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
@@ -247,7 +248,10 @@ def never_opening() -> Health:
 
 
 def dataplane(
-    runtime: Runtime, max_request_bytes: int = MAX_REQUEST_BYTES, health: Health | None = None
+    runtime: Runtime,
+    max_request_bytes: int = MAX_REQUEST_BYTES,
+    health: Health | None = None,
+    limiter: Limiter | None = None,
 ) -> ASGIApp:
     current = Current(
         lambda: HttpcoreClient(allow_private=True),
@@ -255,7 +259,11 @@ def dataplane(
         runtime,
         health=health or never_opening(),
     )
-    return with_key(Dataplane(current, authenticator(), max_request_bytes=max_request_bytes).app())
+    return with_key(
+        Dataplane(
+            current, authenticator(), max_request_bytes=max_request_bytes, limiter=limiter
+        ).app()
+    )
 
 
 @pytest.fixture(scope="session")

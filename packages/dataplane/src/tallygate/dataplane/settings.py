@@ -35,8 +35,13 @@ class DataplaneSettings(BaseSettings):
     poll_seconds: Annotated[float, Field(ge=1, le=300)] = 10
     """How often to ask the control plane for a new snapshot."""
     redis_url: SecretStr | None = None
-    """Where Redis is, as `redis://host:6379/0`, to hear at once when the config changes, such
-    as when a key is revoked. Without it, changes arrive when the gateway next polls."""
+    """Where Redis is, as `redis://host:6379/0`, to share the counts of rate limits and budgets
+    with other gateways, and to hear at once when the config changes, such as when a key is
+    revoked. Without it, each gateway process counts by itself, `fail_closed` limits refuse
+    everything, and changes arrive when the gateway next polls. Redis Cluster is not supported."""
+    lease_grace_seconds: Annotated[float, Field(gt=0, le=3600)] = 60
+    """How long after a request's total timeout its budget reservation and its place under a
+    concurrency limit are given back, if the gateway that had it died."""
     internal_secret_file: Path | None = None
     """A file with the internal secrets that the control plane has, newest first. Without it,
     they are read from `TALLYGATE_INTERNAL_SECRET`."""

@@ -26,6 +26,17 @@ class Applying:
     def __bool__(self) -> bool:
         return bool(self.rate_limits or self.budgets)
 
+    @property
+    def blocks_spending(self) -> bool:
+        return any(budget.spec.action == "block" for budget in self.budgets)
+
+    @property
+    def bounds_output(self) -> bool:
+        """Whether it matters how long an answer can get."""
+        return bool(self.budgets) or any(
+            limit.spec.output_tokens_per_minute is not None for limit in self.rate_limits
+        )
+
 
 class Rules:
     """Every limit in the config, by what it applies to."""

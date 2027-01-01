@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from tallygate.core.clock import Clock
     from tallygate.core.openai.chat import ChatCompletionRequest, CompletionUsage
-    from tallygate.core.openai.embeddings import EmbeddingRequest
+    from tallygate.core.openai.embeddings import EmbeddingRequest, EmbeddingUsage
     from tallygate.providers.http import Timeouts, UpstreamClient
 
 
@@ -57,7 +57,9 @@ class Deployment:
 class Answer:
     body: bytes
     """JSON in the OpenAI format."""
-    usage: CompletionUsage | None = None
+    usage: CompletionUsage | EmbeddingUsage | None = None
+    service_tier: str | None = None
+    """What the provider charged for, if it says. `None` for its ordinary prices."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -71,6 +73,8 @@ class StreamPart:
     """There is something in it for the caller to read, not only a role or a usage report."""
     usage: CompletionUsage | None = None
     """The tokens of the whole answer. Providers send them close to the end."""
+    service_tier: str | None = None
+    """Comes with the usage."""
 
 
 class ProviderAdapter(ABC):
@@ -85,6 +89,9 @@ class ProviderAdapter(ABC):
     param_support: ClassVar[ParamSupport] = ParamSupport()
     """What to do with parameters that the provider does not take. A deployment can override it.
     The gateway applies it before it calls the adapter."""
+    output_limit_params: ClassVar[tuple[str, ...]] = ("max_completion_tokens", "max_tokens")
+    """Parameters that limit an answer, the preferred one first. The gateway sets one when it has
+    to know how long an answer can get."""
 
     def __init__(self, endpoint: Endpoint, client: UpstreamClient, clock: Clock) -> None:
         self._endpoint = endpoint

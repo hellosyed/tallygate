@@ -69,7 +69,7 @@ def decode_message(body: bytes, created: int) -> Answer:
         ],
         "usage": usage.model_dump(exclude_unset=True),
     }
-    return Answer(body=to_json(answer), usage=usage)
+    return Answer(body=to_json(answer), usage=usage, service_tier=service_tier(message.usage))
 
 
 def finish_reason(stop_reason: str | None) -> str:
@@ -91,10 +91,16 @@ def has_thinking(blocks: Sequence[Block]) -> bool:
     return any(isinstance(block, ThinkingBlock | RedactedThinkingBlock) for block in blocks)
 
 
+def service_tier(usage: Usage) -> str | None:
+    """Anthropic calls its ordinary prices `standard`."""
+    return None if usage.service_tier == "standard" else usage.service_tier
+
+
 def openai_usage(usage: Usage) -> CompletionUsage:
     read = usage.cache_read_input_tokens or 0
     written = usage.cache_creation_input_tokens or 0
     prompt = (usage.input_tokens or 0) + read + written
+    kept = (usage.cache_creation and usage.cache_creation.ephemeral_1h_input_tokens) or 0
     completion = usage.output_tokens or 0
     thinking = usage.output_tokens_details and usage.output_tokens_details.thinking_tokens
     return CompletionUsage.model_validate(
@@ -102,7 +108,11 @@ def openai_usage(usage: Usage) -> CompletionUsage:
             "prompt_tokens": prompt,
             "completion_tokens": completion,
             "total_tokens": prompt + completion,
-            "prompt_tokens_details": {"cached_tokens": read, "cache_write_tokens": written},
+            "prompt_tokens_details": {
+                "cached_tokens": read,
+                "cache_write_tokens": written,
+                **({"cache_write_long_tokens": kept} if kept else {}),
+            },
             "completion_tokens_details": {"reasoning_tokens": thinking or 0},
         }
     )

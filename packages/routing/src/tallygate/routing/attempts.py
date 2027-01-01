@@ -90,10 +90,14 @@ class Answering[T]:
 
 @dataclass(frozen=True, slots=True)
 class Guards[T]:
-    """The breakers of the targets and the retry budget of the route (ADR 0023)."""
+    """What can keep an attempt from being made: the breakers of the targets, the retry budget
+    of the route (ADR 0023), and what the request may cost (ADR 0010)."""
 
     breaker: Callable[[T], Breaker]
     budget: RetryBudget
+    afford: Callable[[], Awaitable[bool]] | None = None
+    """Asked once before each retry. If it says no, there is none: earlier attempts may have
+    cost all that the request was allowed to."""
 
 
 class Attempts[T]:
@@ -201,8 +205,11 @@ class _Turns[T]:
         self._name = name
         self._timing = timing
         self._guards = guards
+        self._afford = None if guards is None else guards.afford
         self._deadline = self._timing.monotonic() + self._policy.timeouts.total
         self._count = 0
+        self._paid_for = 0
+        """How many retries `afford` has agreed to."""
         self._position = 0
         self._tries: dict[str, int] = {}
         self._ready_at: dict[str, float] = {}
@@ -226,6 +233,12 @@ class _Turns[T]:
                 raise self._stop()
             if self._count and self._guards is not None and not self._guards.budget.allows():
                 raise self._stop()
+            if self._count > self._paid_for and self._afford is not None:
+                if not await self._afford():
+                    raise self._stop()
+                self._paid_for = self._count
+                if self._out_of_time(wait):
+                    raise self._stop()
             if wait > 0:
                 await self._timing.sleep(wait)
                 # A sleep can end late.
